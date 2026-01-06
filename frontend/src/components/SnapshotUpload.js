@@ -21,11 +21,11 @@ export function createSnapshotUpload(container, onSnapshotCreated = null) {
   function render() {
     container.innerHTML = `
       <div class="snapshot-upload">
-        <h2>Create Batfish Snapshot</h2>
+        <h2>Batfishスナップショット作成</h2>
 
         <form id="snapshot-form" class="upload-form">
           <div class="form-group">
-            <label for="snapshot-name">Snapshot Name *</label>
+            <label for="snapshot-name">スナップショット名 *</label>
             <input
               type="text"
               id="snapshot-name"
@@ -33,13 +33,13 @@ export function createSnapshotUpload(container, onSnapshotCreated = null) {
               required
               pattern="[a-zA-Z0-9_\-]+"
               placeholder="snapshot-2025-11-21"
-              title="Alphanumeric characters, hyphens, and underscores only"
+              title="英数字、ハイフン、アンダースコアのみ使用可能"
             />
-            <small>1-100 characters, alphanumeric + hyphen/underscore</small>
+            <small>1〜100文字、英数字+ハイフン/アンダースコア</small>
           </div>
 
           <div class="form-group">
-            <label for="network-name">Network Name</label>
+            <label for="network-name">ネットワーク名</label>
             <input
               type="text"
               id="network-name"
@@ -50,17 +50,17 @@ export function createSnapshotUpload(container, onSnapshotCreated = null) {
           </div>
 
           <div class="form-group">
-            <label>Configuration Files/Folder *</label>
+            <label>設定ファイル/フォルダ *</label>
 
             <div class="file-input-options">
               <div class="radio-group">
                 <label class="radio-label">
                   <input type="radio" name="upload-mode" value="files" checked />
-                  <span>Select Files</span>
+                  <span>ファイルを選択</span>
                 </label>
                 <label class="radio-label">
                   <input type="radio" name="upload-mode" value="folder" />
-                  <span>Select Folder</span>
+                  <span>フォルダを選択</span>
                 </label>
               </div>
             </div>
@@ -83,15 +83,15 @@ export function createSnapshotUpload(container, onSnapshotCreated = null) {
               style="display: none;"
             />
 
-            <small id="file-count">No files selected</small>
+            <small id="file-count">ファイルが選択されていません</small>
             <small class="help-text">
-              Files: Select multiple config files |
-              Folder: Select a directory containing config files
+              ファイル: 複数の設定ファイルを選択 |
+              フォルダ: 設定ファイルを含むディレクトリを選択
             </small>
           </div>
 
           <div id="parse-errors" class="parse-errors" style="display: none;">
-            <h3>Parse Errors</h3>
+            <h3>パースエラー</h3>
             <ul id="error-list"></ul>
           </div>
 
@@ -99,15 +99,15 @@ export function createSnapshotUpload(container, onSnapshotCreated = null) {
             <div class="progress-bar">
               <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
             </div>
-            <p id="progress-text">Uploading...</p>
+            <p id="progress-text">アップロード中...</p>
           </div>
 
           <div class="form-actions">
             <button type="submit" id="create-btn" class="btn btn-primary">
-              Create Snapshot
+              スナップショット作成
             </button>
             <button type="button" id="cancel-btn" class="btn btn-secondary" style="display: none;">
-              Cancel
+              キャンセル
             </button>
           </div>
         </form>
@@ -159,7 +159,7 @@ export function createSnapshotUpload(container, onSnapshotCreated = null) {
 
     // Reset selection
     selectedFiles = [];
-    container.querySelector('#file-count').textContent = 'No files selected';
+    container.querySelector('#file-count').textContent = 'ファイルが選択されていません';
   }
 
   // Handle file selection
@@ -169,7 +169,7 @@ export function createSnapshotUpload(container, onSnapshotCreated = null) {
     const fileCount = container.querySelector('#file-count');
 
     if (selectedFiles.length === 0) {
-      fileCount.textContent = 'No files selected';
+      fileCount.textContent = 'ファイルが選択されていません';
       fileCount.style.color = '#666';
     } else {
       // Count by file type
@@ -181,21 +181,21 @@ export function createSnapshotUpload(container, onSnapshotCreated = null) {
       // Display selection info
       if (event.target.id === 'config-folder') {
         // Folder mode: show folder name and file count
-        const folderName = selectedFiles[0]?.webkitRelativePath?.split('/')[0] || 'selected folder';
+        const folderName = selectedFiles[0]?.webkitRelativePath?.split('/')[0] || '選択されたフォルダ';
         fileCount.innerHTML = `
-          <strong>${folderName}</strong>: ${selectedFiles.length} file(s) total,
-          ${configFiles.length} config file(s)
+          <strong>${folderName}</strong>: 合計${selectedFiles.length}ファイル、
+          設定ファイル${configFiles.length}個
         `;
       } else {
         // File mode: show file count
-        fileCount.textContent = `${selectedFiles.length} file(s) selected`;
+        fileCount.textContent = `${selectedFiles.length}ファイルを選択`;
       }
 
       fileCount.style.color = '#2563eb';
 
       // Warn if no valid config files
       if (configFiles.length === 0) {
-        fileCount.textContent += ' (Warning: No recognized config files)';
+        fileCount.textContent += '（警告: 認識可能な設定ファイルがありません）';
         fileCount.style.color = '#f59e0b';
       }
     }
@@ -212,12 +212,12 @@ export function createSnapshotUpload(container, onSnapshotCreated = null) {
 
     // Validate inputs
     if (!snapshotName) {
-      showError('Snapshot name is required');
+      showError('スナップショット名は必須です');
       return;
     }
 
     if (selectedFiles.length === 0) {
-      showError('Please select at least one configuration file');
+      showError('少なくとも1つの設定ファイルを選択してください');
       return;
     }
 
@@ -225,7 +225,7 @@ export function createSnapshotUpload(container, onSnapshotCreated = null) {
     isUploading = true;
     showProgress(true);
     hideErrors();
-    showStatus('Creating snapshot...', 'info');
+    showStatus('スナップショットを作成中...', 'info');
 
     try {
       const snapshot = await snapshotService.createSnapshot(
@@ -237,7 +237,7 @@ export function createSnapshotUpload(container, onSnapshotCreated = null) {
       // Success
       showProgress(false);
       showStatus(
-        `Snapshot "${snapshot.name}" created successfully! Detected ${snapshot.device_count} devices.`,
+        `スナップショット「${snapshot.name}」を作成しました！${snapshot.device_count}台のデバイスを検出しました。`,
         'success'
       );
 
@@ -249,7 +249,7 @@ export function createSnapshotUpload(container, onSnapshotCreated = null) {
       // Reset form
       container.querySelector('#snapshot-form').reset();
       selectedFiles = [];
-      container.querySelector('#file-count').textContent = 'No files selected';
+      container.querySelector('#file-count').textContent = 'ファイルが選択されていません';
 
       // Callback
       if (onSnapshotCreated) {
@@ -261,16 +261,16 @@ export function createSnapshotUpload(container, onSnapshotCreated = null) {
 
       console.error('[ERROR] Snapshot creation failed:', error);
 
-      let errorMessage = 'Failed to create snapshot';
+      let errorMessage = 'スナップショットの作成に失敗しました';
       if (error.message) {
         errorMessage = error.message;
       }
       if (error.status === 409) {
-        errorMessage = 'Snapshot with this name already exists';
+        errorMessage = 'この名前のスナップショットは既に存在します';
       } else if (error.status === 503) {
-        errorMessage = 'Batfish container is not available. Please check connection.';
+        errorMessage = 'Batfishコンテナが利用できません。接続を確認してください。';
       } else if (error.status === 422) {
-        errorMessage = 'Invalid request. Please check the error details in browser console.';
+        errorMessage = '無効なリクエストです。ブラウザコンソールでエラー詳細を確認してください。';
         // Log detailed validation errors
         console.error('[VALIDATION ERROR] Full error object:', JSON.stringify(error, null, 2));
         if (error.details) {

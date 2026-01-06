@@ -23,14 +23,14 @@ export function createSnapshotManager(container, onSnapshotSelected = null) {
     container.innerHTML = `
       <div class="snapshot-manager">
         <div class="manager-header">
-          <h2>Snapshots</h2>
+          <h2>スナップショット</h2>
           <button id="refresh-btn" class="btn btn-sm btn-secondary">
-            Refresh
+            再読み込み
           </button>
         </div>
 
         <div id="loading-indicator" class="loading" style="display: none;">
-          Loading snapshots...
+          スナップショットを読み込み中...
         </div>
 
         <div id="error-message" class="error-message" style="display: none;"></div>
@@ -40,8 +40,8 @@ export function createSnapshotManager(container, onSnapshotSelected = null) {
         </div>
 
         <div id="empty-state" class="empty-state" style="display: none;">
-          <p>No snapshots available</p>
-          <small>Create a snapshot to get started</small>
+          <p>スナップショットがありません</p>
+          <small>開始するにはスナップショットを作成してください</small>
         </div>
       </div>
     `;
@@ -79,7 +79,7 @@ export function createSnapshotManager(container, onSnapshotSelected = null) {
     } catch (error) {
       console.error('Failed to load snapshots', error);
       showLoading(false);
-      showError('Failed to load snapshots. Please check Batfish connection.');
+      showError('スナップショットの読み込みに失敗しました。Batfish接続を確認してください。');
 
     } finally {
       isLoading = false;
@@ -106,7 +106,7 @@ export function createSnapshotManager(container, onSnapshotSelected = null) {
     }
 
     // Format date
-    const createdDate = new Date(snapshot.created_at).toLocaleString();
+    const createdDate = new Date(snapshot.created_at).toLocaleString('ja-JP');
 
     // Status badge
     const statusClass = snapshot.status === 'COMPLETE' ? 'status-success' : 'status-warning';
@@ -116,22 +116,22 @@ export function createSnapshotManager(container, onSnapshotSelected = null) {
         <div class="snapshot-name">${snapshot.name}</div>
         <div class="snapshot-meta">
           <span class="badge ${statusClass}">${snapshot.status}</span>
-          <span class="meta-item">📊 ${snapshot.device_count} devices</span>
-          <span class="meta-item">📁 ${snapshot.config_file_count} files</span>
+          <span class="meta-item">📊 ${snapshot.device_count}台</span>
+          <span class="meta-item">📁 ${snapshot.config_file_count}ファイル</span>
           <span class="meta-item">🕒 ${createdDate}</span>
         </div>
         ${snapshot.parse_errors && snapshot.parse_errors.length > 0 ? `
           <div class="parse-error-badge">
-            ⚠️ ${snapshot.parse_errors.length} parse error(s)
+            ⚠️ ${snapshot.parse_errors.length}件のパースエラー
           </div>
         ` : ''}
       </div>
       <div class="snapshot-actions">
         <button class="btn btn-sm btn-primary select-btn" data-snapshot="${snapshot.name}" data-network="${snapshot.network}">
-          Select
+          選択
         </button>
         <button class="btn btn-sm btn-danger delete-btn" data-snapshot="${snapshot.name}" data-network="${snapshot.network}">
-          Delete
+          削除
         </button>
       </div>
     `;
@@ -155,14 +155,14 @@ export function createSnapshotManager(container, onSnapshotSelected = null) {
       onSnapshotSelected(snapshot);
     }
 
-    showSuccess(`Snapshot "${snapshot.name}" selected`);
+    showSuccess(`スナップショット「${snapshot.name}」を選択しました`);
   }
 
   // Handle snapshot deletion
   async function handleSnapshotDelete(snapshot) {
     const confirmed = confirm(
-      `Are you sure you want to delete snapshot "${snapshot.name}"?\n\n` +
-      `This action cannot be undone.`
+      `スナップショット「${snapshot.name}」を削除してもよろしいですか？\n\n` +
+      `この操作は元に戻せません。`
     );
 
     if (!confirmed) return;
@@ -170,7 +170,7 @@ export function createSnapshotManager(container, onSnapshotSelected = null) {
     try {
       await snapshotService.deleteSnapshot(snapshot.name, snapshot.network);
 
-      showSuccess(`Snapshot "${snapshot.name}" deleted successfully`);
+      showSuccess(`スナップショット「${snapshot.name}」を削除しました`);
 
       // Clear active if deleted
       if (activeSnapshot && activeSnapshot.name === snapshot.name) {
@@ -186,9 +186,9 @@ export function createSnapshotManager(container, onSnapshotSelected = null) {
     } catch (error) {
       console.error('Failed to delete snapshot', error);
 
-      let errorMessage = 'Failed to delete snapshot';
+      let errorMessage = 'スナップショットの削除に失敗しました';
       if (error.status === 404) {
-        errorMessage = 'Snapshot not found';
+        errorMessage = 'スナップショットが見つかりません';
       }
 
       showError(errorMessage);

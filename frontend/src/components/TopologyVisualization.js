@@ -113,7 +113,7 @@ export function createTopologyVisualization(container, snapshotName, networkName
 
     } catch (error) {
       console.error('Failed to load topology:', error);
-      showError('Failed to load topology data. Please ensure Batfish is running and the snapshot exists.');
+      showError('トポロジーデータの読み込みに失敗しました。Batfishが実行されており、スナップショットが存在することを確認してください。');
     }
   }
 
@@ -220,11 +220,11 @@ export function createTopologyVisualization(container, snapshotName, networkName
     // Show tooltip with device information
     const tooltipHtml = `
       <div style="font-weight: bold; margin-bottom: 5px;">${d.hostname}</div>
-      <div><strong>Type:</strong> ${d.device_type || 'Unknown'}</div>
-      <div><strong>Vendor:</strong> ${d.vendor || 'Unknown'}</div>
-      <div><strong>Model:</strong> ${d.model || 'Unknown'}</div>
-      <div><strong>Interfaces:</strong> ${d.interfaces_count || 0}</div>
-      <div><strong>Config Format:</strong> ${d.config_format || 'Unknown'}</div>
+      <div><strong>種類:</strong> ${d.device_type || '不明'}</div>
+      <div><strong>ベンダー:</strong> ${d.vendor || '不明'}</div>
+      <div><strong>モデル:</strong> ${d.model || '不明'}</div>
+      <div><strong>インターフェース:</strong> ${d.interfaces_count || 0}</div>
+      <div><strong>設定フォーマット:</strong> ${d.config_format || '不明'}</div>
     `;
 
     tooltip
@@ -247,12 +247,12 @@ export function createTopologyVisualization(container, snapshotName, networkName
 
     // Show tooltip with link information
     const tooltipHtml = `
-      <div style="font-weight: bold; margin-bottom: 5px;">Link Information</div>
-      <div><strong>Source:</strong> ${d.source.id} (${d.sourceInterface})</div>
-      <div><strong>Target:</strong> ${d.target.id} (${d.targetInterface})</div>
-      ${d.sourceIp ? `<div><strong>Source IP:</strong> ${d.sourceIp}</div>` : ''}
-      ${d.targetIp ? `<div><strong>Target IP:</strong> ${d.targetIp}</div>` : ''}
-      ${d.protocol ? `<div><strong>Protocol:</strong> ${d.protocol}</div>` : ''}
+      <div style="font-weight: bold; margin-bottom: 5px;">リンク情報</div>
+      <div><strong>送信元:</strong> ${d.source.id} (${d.sourceInterface})</div>
+      <div><strong>宛先:</strong> ${d.target.id} (${d.targetInterface})</div>
+      ${d.sourceIp ? `<div><strong>送信元IP:</strong> ${d.sourceIp}</div>` : ''}
+      ${d.targetIp ? `<div><strong>宛先IP:</strong> ${d.targetIp}</div>` : ''}
+      ${d.protocol ? `<div><strong>プロトコル:</strong> ${d.protocol}</div>` : ''}
     `;
 
     tooltip
@@ -411,8 +411,8 @@ export function createTopologyVisualization(container, snapshotName, networkName
   function showEmptyState() {
     container.innerHTML = `
       <div class="empty-state">
-        <p>No topology data available for this snapshot.</p>
-        <p>Please ensure the snapshot contains network devices and configurations.</p>
+        <p>このスナップショットのトポロジーデータがありません。</p>
+        <p>スナップショットにネットワークデバイスと設定が含まれていることを確認してください。</p>
       </div>
     `;
   }
@@ -445,6 +445,76 @@ export function createTopologyVisualization(container, snapshotName, networkName
     container.innerHTML = '';
   }
 
+  /**
+   * Highlight a path through the network based on flow trace hops.
+   *
+   * @param {Array} hops - Array of hop objects with {node, interface_in, interface_out}
+   */
+  function highlightPath(hops) {
+    console.log('[TopologyVisualization] highlightPath called with hops:', hops);
+
+    if (!hops || hops.length === 0) {
+      console.log('[TopologyVisualization] No hops, clearing highlight');
+      clearHighlight();
+      return;
+    }
+
+    // Extract node names from hops
+    const pathNodes = hops.map(hop => hop.node);
+    console.log('[TopologyVisualization] Path nodes:', pathNodes);
+
+    // Extract links from hops (node pairs with interfaces)
+    const pathLinks = [];
+    for (let i = 0; i < hops.length - 1; i++) {
+      pathLinks.push({
+        source: hops[i].node,
+        target: hops[i + 1].node,
+        sourceInterface: hops[i].interface_out,
+        targetInterface: hops[i + 1].interface_in
+      });
+    }
+    console.log('[TopologyVisualization] Path links:', pathLinks);
+
+    // Clear any existing highlights
+    clearHighlight();
+
+    // Highlight nodes in the path
+    g.selectAll('.nodes g circle')
+      .classed('path-node', d => pathNodes.includes(d.hostname))
+      .classed('dimmed', d => !pathNodes.includes(d.hostname));
+
+    // Highlight links in the path
+    g.selectAll('.links line')
+      .classed('path-link', d => {
+        // Check if this link is part of the path
+        const isInPath = pathLinks.some(pl =>
+          (pl.source === d.source.hostname && pl.target === d.target.hostname) ||
+          (pl.source === d.target.hostname && pl.target === d.source.hostname)
+        );
+        return isInPath;
+      })
+      .classed('dimmed', d => {
+        const isInPath = pathLinks.some(pl =>
+          (pl.source === d.source.hostname && pl.target === d.target.hostname) ||
+          (pl.source === d.target.hostname && pl.target === d.source.hostname)
+        );
+        return !isInPath;
+      });
+  }
+
+  /**
+   * Clear path highlighting.
+   */
+  function clearHighlight() {
+    g.selectAll('.nodes g circle')
+      .classed('path-node', false)
+      .classed('dimmed', false);
+
+    g.selectAll('.links line')
+      .classed('path-link', false)
+      .classed('dimmed', false);
+  }
+
   // Initialize on creation
   init();
 
@@ -458,6 +528,8 @@ export function createTopologyVisualization(container, snapshotName, networkName
     refresh,
     destroy,
     exportSVG,
-    exportPNG
+    exportPNG,
+    highlightPath,
+    clearHighlight
   };
 }

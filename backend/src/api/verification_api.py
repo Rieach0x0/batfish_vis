@@ -33,13 +33,17 @@ class ReachabilityRequest(BaseModel):
 
     snapshot: str = Field(..., min_length=1, description="Snapshot name")
     network: str = Field(default="default", description="Network name")
-    src_ip: str = Field(..., description="Source IP address")
+    src_ip: Optional[str] = Field(None, description="Source IP address (optional, uses all IPs from source node if not provided)")
     dst_ip: str = Field(..., description="Destination IP address")
     src_node: Optional[str] = Field(None, description="Optional source node hostname")
 
     @validator('src_ip', 'dst_ip')
     def validate_ip_address(cls, v):
         """Validate IP address format."""
+        # Skip validation if src_ip is None
+        if v is None:
+            return v
+
         ip_pattern = r'^(\d{1,3}\.){3}\d{1,3}$'
         if not re.match(ip_pattern, v):
             raise ValueError(f"Invalid IP address format: {v}")

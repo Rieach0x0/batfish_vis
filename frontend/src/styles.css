@@ -461,6 +461,28 @@ body {
   filter: drop-shadow(0 0 8px rgba(37, 99, 235, 0.6));
 }
 
+/* Path highlighting for flow traces */
+.nodes circle.path-node {
+  stroke: #f59e0b !important;
+  stroke-width: 5 !important;
+  filter: drop-shadow(0 0 12px rgba(245, 158, 11, 0.8));
+}
+
+.nodes circle.dimmed {
+  opacity: 0.2;
+}
+
+.links line.path-link {
+  stroke: #f59e0b !important;
+  stroke-width: 4 !important;
+  opacity: 1 !important;
+  filter: drop-shadow(0 0 8px rgba(245, 158, 11, 0.6));
+}
+
+.links line.dimmed {
+  opacity: 0.1;
+}
+
 .error-state {
   padding: 2rem;
   text-align: center;
@@ -601,6 +623,22 @@ body {
 /* Flow Traces */
 .flow-trace {
   margin-bottom: 1.5rem;
+  cursor: pointer;
+  padding: 0.75rem;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  transition: all 0.2s ease;
+}
+
+.flow-trace:hover {
+  background-color: #f3f4f6;
+  border-color: #e5e7eb;
+}
+
+.flow-trace.selected {
+  background-color: #eff6ff;
+  border-color: var(--primary-color);
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.2);
 }
 
 .flow-disposition {

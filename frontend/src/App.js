@@ -21,10 +21,10 @@ export function initApp() {
   appContainer.innerHTML = `
     <div class="app">
       <header class="app-header">
-        <h1>🔍 Batfish Visualization & Verification</h1>
+        <h1>🔍 Batfish可視化・検証</h1>
         <div id="health-status" class="health-status">
           <span class="status-indicator"></span>
-          <span class="status-text">Checking connection...</span>
+          <span class="status-text">接続確認中...</span>
         </div>
       </header>
 
@@ -37,17 +37,17 @@ export function initApp() {
           <div id="snapshot-upload-container"></div>
 
           <div id="active-snapshot-info" class="active-snapshot" style="display: none;">
-            <h3>Active Snapshot</h3>
+            <h3>アクティブなスナップショット</h3>
             <div id="snapshot-details"></div>
           </div>
 
           <div id="topology-container" class="topology-container" style="display: none;">
             <div class="topology-header">
-              <h2>📊 Network Topology</h2>
+              <h2>📊 ネットワークトポロジー</h2>
               <div class="topology-actions">
-                <button id="export-svg-btn" class="btn btn-sm btn-secondary">Export SVG</button>
-                <button id="export-png-btn" class="btn btn-sm btn-secondary">Export PNG</button>
-                <button id="refresh-topology-btn" class="btn btn-sm btn-primary">Refresh</button>
+                <button id="export-svg-btn" class="btn btn-sm btn-secondary">SVGエクスポート</button>
+                <button id="export-png-btn" class="btn btn-sm btn-secondary">PNGエクスポート</button>
+                <button id="refresh-topology-btn" class="btn btn-sm btn-primary">再読み込み</button>
               </div>
             </div>
             <div id="topology-canvas" class="topology-canvas"></div>
@@ -58,7 +58,7 @@ export function initApp() {
       </main>
 
       <footer class="app-footer">
-        <p>Batfish v2025.07.07 | API v1.0.0 | Constitutional Compliance: ✓</p>
+        <p>Batfish v2025.07.07 | API v1.0.0 | 憲法準拠: ✓</p>
       </footer>
 
       <!-- Node Detail Panel Container -->
@@ -112,25 +112,25 @@ export function initApp() {
 
       snapshotDetails.innerHTML = `
         <div class="snapshot-detail-item">
-          <strong>Name:</strong> ${snapshot.name}
+          <strong>名前:</strong> ${snapshot.name}
         </div>
         <div class="snapshot-detail-item">
-          <strong>Network:</strong> ${snapshot.network}
+          <strong>ネットワーク:</strong> ${snapshot.network}
         </div>
         <div class="snapshot-detail-item">
-          <strong>Status:</strong> <span class="badge status-success">${snapshot.status}</span>
+          <strong>ステータス:</strong> <span class="badge status-success">${snapshot.status}</span>
         </div>
         <div class="snapshot-detail-item">
-          <strong>Devices:</strong> ${snapshot.device_count}
+          <strong>デバイス数:</strong> ${snapshot.device_count}
         </div>
         <div class="snapshot-detail-item">
-          <strong>Config Files:</strong> ${snapshot.config_file_count}
+          <strong>設定ファイル数:</strong> ${snapshot.config_file_count}
         </div>
         <div class="snapshot-detail-item">
-          <strong>Created:</strong> ${new Date(snapshot.created_at).toLocaleString()}
+          <strong>作成日時:</strong> ${new Date(snapshot.created_at).toLocaleString('ja-JP')}
         </div>
         <div class="snapshot-detail-item">
-          <strong>Batfish Version:</strong> ${snapshot.batfish_version}
+          <strong>Batfishバージョン:</strong> ${snapshot.batfish_version}
         </div>
       `;
 
@@ -206,11 +206,26 @@ export function initApp() {
       verificationPanel.destroy();
     }
 
-    // Create new verification panel
+    // Create new verification panel with flow trace selection callback
     verificationPanel = createVerificationPanel(
       verificationContainer,
       snapshot.name,
-      snapshot.network
+      snapshot.network,
+      {
+        onFlowTraceSelect: (trace) => {
+          if (!topologyVisualization) {
+            return;
+          }
+
+          if (!trace) {
+            // Clear highlighting
+            topologyVisualization.clearHighlight();
+          } else {
+            // Highlight the path
+            topologyVisualization.highlightPath(trace.hops);
+          }
+        }
+      }
     );
   }
 
@@ -225,13 +240,13 @@ export function initApp() {
       const health = await apiClient.healthCheck();
 
       statusIndicator.className = 'status-indicator status-healthy';
-      statusText.textContent = `Connected | Batfish ${health.batfish_version}`;
+      statusText.textContent = `接続済み | Batfish ${health.batfish_version}`;
 
     } catch (error) {
       console.error('Health check failed', error);
 
       statusIndicator.className = 'status-indicator status-unhealthy';
-      statusText.textContent = 'Disconnected - Check Batfish container';
+      statusText.textContent = '切断 - Batfishコンテナを確認してください';
     }
   }
 

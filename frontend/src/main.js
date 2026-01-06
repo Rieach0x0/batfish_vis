@@ -6,6 +6,7 @@
 
 import initApp from './App.js';
 import './styles.css';
+import './styles/node-detail-panel.css';
 
 // Wait for DOM to be ready
 document.addEventListener('DOMContentLoaded', () => {

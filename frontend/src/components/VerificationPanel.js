@@ -8,6 +8,7 @@
  */
 
 import verificationService from '../services/verificationService.js';
+import topologyService from '../services/topologyService.js';
 
 /**
  * Create verification panel component.
@@ -15,12 +16,38 @@ import verificationService from '../services/verificationService.js';
  * @param {HTMLElement} container - Container element
  * @param {string} snapshotName - Active snapshot name
  * @param {string} networkName - Network name (default: "default")
+ * @param {Object} options - Optional configuration
+ * @param {Function} options.onFlowTraceSelect - Callback when flow trace is selected
  * @returns {Object} Component API
  */
-export function createVerificationPanel(container, snapshotName, networkName = 'default') {
+export function createVerificationPanel(container, snapshotName, networkName = 'default', options = {}) {
   let currentQueryType = 'reachability';
   let queryHistory = [];
   let isLoading = false;
+  let selectedFlowTraceIndex = null;
+  let nodeList = [];
+  let destinationMode = 'ip'; // 'node' or 'ip'
+
+  // Form values to preserve after query execution
+  let reachabilityFormValues = {
+    srcNode: '',
+    dstIp: '',
+    dstNode: ''
+  };
+
+  let aclFormValues = {
+    filterName: '',
+    srcIp: '',
+    dstIp: '',
+    protocol: ''
+  };
+
+  let routingFormValues = {
+    nodesInput: '',
+    networkFilter: ''
+  };
+
+  const onFlowTraceSelect = options.onFlowTraceSelect || null;
 
   /**
    * Render the verification panel.
@@ -29,16 +56,16 @@ export function createVerificationPanel(container, snapshotName, networkName = '
     container.innerHTML = `
       <div class="verification-panel">
         <div class="verification-header">
-          <h3>Configuration Verification</h3>
+          <h3>設定検証</h3>
           <div class="query-type-selector">
             <button class="query-type-btn ${currentQueryType === 'reachability' ? 'active' : ''}" data-type="reachability">
-              Reachability
+              到達性分析
             </button>
             <button class="query-type-btn ${currentQueryType === 'acl' ? 'active' : ''}" data-type="acl">
-              ACL Test
+              ACLテスト
             </button>
             <button class="query-type-btn ${currentQueryType === 'routing' ? 'active' : ''}" data-type="routing">
-              Routing
+              ルーティング
             </button>
           </div>
         </div>
@@ -68,29 +95,58 @@ export function createVerificationPanel(container, snapshotName, networkName = '
   function renderQueryForm() {
     switch (currentQueryType) {
       case 'reachability':
+        // Generate node options for dropdowns with selected values
+        const nodeOptions = nodeList.map(node =>
+          `<option value="${node.hostname}" ${node.hostname === reachabilityFormValues.srcNode ? 'selected' : ''}>${node.hostname}</option>`
+        ).join('');
+
+        const nodeOptionsForDst = nodeList.map(node =>
+          `<option value="${node.hostname}" ${node.hostname === reachabilityFormValues.dstNode ? 'selected' : ''}>${node.hostname}</option>`
+        ).join('');
+
         return `
           <div class="query-form">
-            <h4>Reachability Analysis</h4>
-            <p class="form-description">Test if traffic can reach from source to destination IP</p>
+            <h4>到達性分析</h4>
+            <p class="form-description">送信元ノードから宛先への到達可能性をテストします</p>
 
             <div class="form-group">
-              <label for="srcIp">Source IP Address *</label>
-              <input type="text" id="srcIp" class="form-control" placeholder="192.168.1.10" required>
+              <label for="srcNode">送信元ノード *</label>
+              <select id="srcNode" class="form-control" required>
+                <option value="">-- 送信元ノードを選択 --</option>
+                ${nodeOptions}
+              </select>
+              <small>このノードの全てのIPアドレスから到達性をテストします</small>
             </div>
 
             <div class="form-group">
-              <label for="dstIp">Destination IP Address *</label>
-              <input type="text" id="dstIp" class="form-control" placeholder="10.0.0.5" required>
+              <label>宛先タイプ *</label>
+              <div class="radio-group">
+                <label class="radio-label">
+                  <input type="radio" name="dstMode" value="ip" ${destinationMode === 'ip' ? 'checked' : ''}>
+                  IPアドレス
+                </label>
+                <label class="radio-label">
+                  <input type="radio" name="dstMode" value="node" ${destinationMode === 'node' ? 'checked' : ''}>
+                  ノード
+                </label>
+              </div>
             </div>
 
-            <div class="form-group">
-              <label for="srcNode">Source Node (Optional)</label>
-              <input type="text" id="srcNode" class="form-control" placeholder="router1">
-              <small>Leave empty to test from all nodes</small>
+            <div class="form-group" id="dstIpGroup" style="display: ${destinationMode === 'ip' ? 'block' : 'none'}">
+              <label for="dstIp">宛先IPアドレス *</label>
+              <input type="text" id="dstIp" class="form-control" placeholder="2.12.22.2" value="${reachabilityFormValues.dstIp}" ${destinationMode === 'ip' ? 'required' : ''}>
+            </div>
+
+            <div class="form-group" id="dstNodeGroup" style="display: ${destinationMode === 'node' ? 'block' : 'none'}">
+              <label for="dstNode">宛先ノード *</label>
+              <select id="dstNode" class="form-control" ${destinationMode === 'node' ? 'required' : ''}>
+                <option value="">-- 宛先ノードを選択 --</option>
+                ${nodeOptionsForDst}
+              </select>
             </div>
 
             <button id="executeQuery" class="btn btn-primary" ${isLoading ? 'disabled' : ''}>
-              ${isLoading ? 'Executing...' : 'Execute Query'}
+              ${isLoading ? '実行中...' : 'クエリ実行'}
             </button>
           </div>
         `;
@@ -98,37 +154,37 @@ export function createVerificationPanel(container, snapshotName, networkName = '
       case 'acl':
         return `
           <div class="query-form">
-            <h4>ACL Filter Test</h4>
-            <p class="form-description">Test traffic against ACL/filter rules</p>
+            <h4>ACLフィルタテスト</h4>
+            <p class="form-description">ACL/フィルタルールに対してトラフィックをテストします</p>
 
             <div class="form-group">
-              <label for="filterName">Filter/ACL Name *</label>
-              <input type="text" id="filterName" class="form-control" placeholder="ACL_WAN" required>
-              <small>Use * for wildcard matching</small>
+              <label for="filterName">フィルタ/ACL名 *</label>
+              <input type="text" id="filterName" class="form-control" placeholder="ACL_WAN" value="${aclFormValues.filterName}" required>
+              <small>ワイルドカードマッチングには * を使用</small>
             </div>
 
             <div class="form-group">
-              <label for="srcIp">Source IP Address *</label>
-              <input type="text" id="srcIp" class="form-control" placeholder="192.168.1.10" required>
+              <label for="srcIp">送信元IPアドレス *</label>
+              <input type="text" id="srcIp" class="form-control" placeholder="192.168.1.10" value="${aclFormValues.srcIp}" required>
             </div>
 
             <div class="form-group">
-              <label for="dstIp">Destination IP Address *</label>
-              <input type="text" id="dstIp" class="form-control" placeholder="10.0.0.5" required>
+              <label for="dstIp">宛先IPアドレス *</label>
+              <input type="text" id="dstIp" class="form-control" placeholder="10.0.0.5" value="${aclFormValues.dstIp}" required>
             </div>
 
             <div class="form-group">
-              <label for="protocol">Protocol (Optional)</label>
+              <label for="protocol">プロトコル（任意）</label>
               <select id="protocol" class="form-control">
-                <option value="">Any</option>
-                <option value="TCP">TCP</option>
-                <option value="UDP">UDP</option>
-                <option value="ICMP">ICMP</option>
+                <option value="" ${aclFormValues.protocol === '' ? 'selected' : ''}>すべて</option>
+                <option value="TCP" ${aclFormValues.protocol === 'TCP' ? 'selected' : ''}>TCP</option>
+                <option value="UDP" ${aclFormValues.protocol === 'UDP' ? 'selected' : ''}>UDP</option>
+                <option value="ICMP" ${aclFormValues.protocol === 'ICMP' ? 'selected' : ''}>ICMP</option>
               </select>
             </div>
 
             <button id="executeQuery" class="btn btn-primary" ${isLoading ? 'disabled' : ''}>
-              ${isLoading ? 'Executing...' : 'Execute Query'}
+              ${isLoading ? '実行中...' : 'クエリ実行'}
             </button>
           </div>
         `;
@@ -136,23 +192,23 @@ export function createVerificationPanel(container, snapshotName, networkName = '
       case 'routing':
         return `
           <div class="query-form">
-            <h4>Routing Table Query</h4>
-            <p class="form-description">Inspect routing table entries</p>
+            <h4>ルーティングテーブル照会</h4>
+            <p class="form-description">ルーティングテーブルエントリを検査します</p>
 
             <div class="form-group">
-              <label for="nodes">Node Filter (Optional)</label>
-              <input type="text" id="nodes" class="form-control" placeholder="router1, router2">
-              <small>Comma-separated list of node names. Leave empty for all nodes.</small>
+              <label for="nodes">ノードフィルタ（任意）</label>
+              <input type="text" id="nodes" class="form-control" placeholder="router1, router2" value="${routingFormValues.nodesInput}">
+              <small>カンマ区切りでノード名を指定。空欄の場合は全ノード。</small>
             </div>
 
             <div class="form-group">
-              <label for="networkFilter">Network Prefix Filter (Optional)</label>
-              <input type="text" id="networkFilter" class="form-control" placeholder="10.0.0.0/8">
-              <small>CIDR notation (e.g., 10.0.0.0/8)</small>
+              <label for="networkFilter">ネットワークプレフィックスフィルタ（任意）</label>
+              <input type="text" id="networkFilter" class="form-control" placeholder="10.0.0.0/8" value="${routingFormValues.networkFilter}">
+              <small>CIDR表記（例: 10.0.0.0/8）</small>
             </div>
 
             <button id="executeQuery" class="btn btn-primary" ${isLoading ? 'disabled' : ''}>
-              ${isLoading ? 'Executing...' : 'Execute Query'}
+              ${isLoading ? '実行中...' : 'クエリ実行'}
             </button>
           </div>
         `;
@@ -169,8 +225,8 @@ export function createVerificationPanel(container, snapshotName, networkName = '
     if (queryHistory.length === 0) {
       return `
         <div class="empty-state">
-          <p>No queries executed yet.</p>
-          <p>Fill out the form above and click "Execute Query" to run a verification.</p>
+          <p>まだクエリが実行されていません。</p>
+          <p>上のフォームに入力して「クエリ実行」をクリックして検証を実行してください。</p>
         </div>
       `;
     }
@@ -181,11 +237,11 @@ export function createVerificationPanel(container, snapshotName, networkName = '
       return `
         <div class="verification-result error">
           <div class="result-header">
-            <h4>Query Failed</h4>
+            <h4>クエリ失敗</h4>
             <span class="execution-time">${latestResult.execution_time_ms}ms</span>
           </div>
           <div class="error-message">
-            <strong>Error:</strong> ${latestResult.error_message || 'Unknown error'}
+            <strong>エラー:</strong> ${latestResult.error_message || '不明なエラー'}
           </div>
         </div>
       `;
@@ -194,7 +250,7 @@ export function createVerificationPanel(container, snapshotName, networkName = '
     return `
       <div class="verification-result success">
         <div class="result-header">
-          <h4>${getQueryTypeLabel(latestResult.query_type)} Results</h4>
+          <h4>${getQueryTypeLabel(latestResult.query_type)}結果</h4>
           <span class="execution-time">${latestResult.execution_time_ms}ms</span>
         </div>
         <div class="result-content">
@@ -225,15 +281,16 @@ export function createVerificationPanel(container, snapshotName, networkName = '
    */
   function renderReachabilityResults(result) {
     if (!result.flow_traces || result.flow_traces.length === 0) {
-      return '<p class="no-results">No flow traces found. Traffic may be blocked or unreachable.</p>';
+      return '<p class="no-results">フロートレースが見つかりません。トラフィックがブロックされているか到達不可能です。</p>';
     }
 
     let html = '';
     result.flow_traces.forEach((trace, index) => {
+      const isSelected = selectedFlowTraceIndex === index;
       html += `
-        <div class="flow-trace">
+        <div class="flow-trace ${isSelected ? 'selected' : ''}" data-trace-index="${index}">
           <div class="flow-disposition ${trace.disposition.toLowerCase()}">
-            <strong>Flow ${index + 1}:</strong> ${trace.disposition}
+            <strong>経路 ${index + 1}:</strong> ${trace.disposition}
           </div>
           ${renderFlowHops(trace.hops)}
         </div>
@@ -248,7 +305,7 @@ export function createVerificationPanel(container, snapshotName, networkName = '
    */
   function renderFlowHops(hops) {
     if (!hops || hops.length === 0) {
-      return '<p class="no-hops">No hop information available</p>';
+      return '<p class="no-hops">ホップ情報がありません</p>';
     }
 
     let html = '<div class="flow-hops">';
@@ -258,8 +315,8 @@ export function createVerificationPanel(container, snapshotName, networkName = '
           <span class="hop-number">${index + 1}</span>
           <span class="hop-node">${hop.node}</span>
           <span class="hop-action">${hop.action}</span>
-          ${hop.interface_in ? `<span class="hop-interface">in: ${hop.interface_in}</span>` : ''}
-          ${hop.interface_out ? `<span class="hop-interface">out: ${hop.interface_out}</span>` : ''}
+          ${hop.interface_in ? `<span class="hop-interface">入: ${hop.interface_in}</span>` : ''}
+          ${hop.interface_out ? `<span class="hop-interface">出: ${hop.interface_out}</span>` : ''}
         </div>
       `;
     });
@@ -273,7 +330,7 @@ export function createVerificationPanel(container, snapshotName, networkName = '
    */
   function renderACLResults(result) {
     if (!result.acl_results || result.acl_results.length === 0) {
-      return '<p class="no-results">No ACL matches found.</p>';
+      return '<p class="no-results">ACLマッチが見つかりません。</p>';
     }
 
     let html = '<div class="acl-results">';
@@ -281,11 +338,11 @@ export function createVerificationPanel(container, snapshotName, networkName = '
       html += `
         <div class="acl-result">
           <div class="acl-header">
-            <strong>Match ${index + 1}:</strong> ${aclResult.node} - ${aclResult.filter_name}
+            <strong>マッチ ${index + 1}:</strong> ${aclResult.node} - ${aclResult.filter_name}
           </div>
           <div class="acl-details">
             <span class="acl-action ${aclResult.action.toLowerCase()}">${aclResult.action}</span>
-            ${aclResult.line_number !== null ? `<span class="acl-line">Line ${aclResult.line_number}</span>` : ''}
+            ${aclResult.line_number !== null ? `<span class="acl-line">行 ${aclResult.line_number}</span>` : ''}
           </div>
           ${aclResult.line_content ? `<div class="acl-line-content"><code>${aclResult.line_content}</code></div>` : ''}
         </div>
@@ -301,7 +358,7 @@ export function createVerificationPanel(container, snapshotName, networkName = '
    */
   function renderRoutingResults(result) {
     if (!result.route_entries || result.route_entries.length === 0) {
-      return '<p class="no-results">No routing entries found.</p>';
+      return '<p class="no-results">ルーティングエントリが見つかりません。</p>';
     }
 
     let html = `
@@ -309,13 +366,13 @@ export function createVerificationPanel(container, snapshotName, networkName = '
         <table class="routing-table">
           <thead>
             <tr>
-              <th>Node</th>
-              <th>Network</th>
-              <th>Next Hop</th>
-              <th>Protocol</th>
+              <th>ノード</th>
+              <th>ネットワーク</th>
+              <th>ネクストホップ</th>
+              <th>プロトコル</th>
               <th>AD</th>
-              <th>Metric</th>
-              <th>Interface</th>
+              <th>メトリック</th>
+              <th>インターフェース</th>
             </tr>
           </thead>
           <tbody>
@@ -354,7 +411,7 @@ export function createVerificationPanel(container, snapshotName, networkName = '
 
     let html = `
       <div class="query-history">
-        <h4>Recent Queries</h4>
+        <h4>最近のクエリ</h4>
         <div class="history-list">
     `;
 
@@ -381,9 +438,9 @@ export function createVerificationPanel(container, snapshotName, networkName = '
    */
   function getQueryTypeLabel(type) {
     const labels = {
-      'reachability': 'Reachability',
-      'acl': 'ACL Test',
-      'routing': 'Routing'
+      'reachability': '到達性分析',
+      'acl': 'ACLテスト',
+      'routing': 'ルーティング'
     };
     return labels[type] || type;
   }
@@ -400,11 +457,61 @@ export function createVerificationPanel(container, snapshotName, networkName = '
       });
     });
 
+    // Destination mode radio buttons (for reachability)
+    container.querySelectorAll('input[name="dstMode"]').forEach(radio => {
+      radio.addEventListener('change', (event) => {
+        destinationMode = event.target.value;
+        render();
+      });
+    });
+
     // Execute query button
     const executeBtn = container.querySelector('#executeQuery');
     if (executeBtn) {
       executeBtn.addEventListener('click', handleExecuteQuery);
     }
+
+    // Flow trace click handler for path highlighting
+    container.querySelectorAll('.flow-trace').forEach(traceEl => {
+      traceEl.addEventListener('click', handleFlowTraceClick);
+    });
+  }
+
+  /**
+   * Handle flow trace click for path highlighting.
+   */
+  function handleFlowTraceClick(event) {
+    const traceEl = event.currentTarget;
+    const traceIndex = parseInt(traceEl.dataset.traceIndex, 10);
+
+    console.log('[VerificationPanel] Flow trace clicked, index:', traceIndex);
+
+    // Toggle selection
+    if (selectedFlowTraceIndex === traceIndex) {
+      // Deselect
+      console.log('[VerificationPanel] Deselecting trace');
+      selectedFlowTraceIndex = null;
+      if (onFlowTraceSelect) {
+        onFlowTraceSelect(null);
+      }
+    } else {
+      // Select
+      selectedFlowTraceIndex = traceIndex;
+
+      // Get the trace data
+      const latestResult = queryHistory[0];
+      if (latestResult && latestResult.flow_traces && latestResult.flow_traces[traceIndex]) {
+        const trace = latestResult.flow_traces[traceIndex];
+        console.log('[VerificationPanel] Selected trace:', trace);
+        console.log('[VerificationPanel] Trace hops:', trace.hops);
+        if (onFlowTraceSelect) {
+          onFlowTraceSelect(trace);
+        }
+      }
+    }
+
+    // Re-render to update selection state
+    render();
   }
 
   /**
@@ -412,6 +519,76 @@ export function createVerificationPanel(container, snapshotName, networkName = '
    */
   async function handleExecuteQuery() {
     if (isLoading) return;
+
+    // CRITICAL: Extract form values BEFORE calling render()
+    // render() destroys the form, so we must read values first
+    let formData = null;
+
+    switch (currentQueryType) {
+      case 'reachability':
+        const srcNode = container.querySelector('#srcNode')?.value.trim() || '';
+
+        let dstIp = '';
+        let dstNode = '';
+
+        if (destinationMode === 'ip') {
+          dstIp = container.querySelector('#dstIp')?.value.trim() || '';
+        } else {
+          // Node mode: get destination node
+          dstNode = container.querySelector('#dstNode')?.value.trim() || '';
+        }
+
+        // Save form values for preservation
+        reachabilityFormValues = {
+          srcNode,
+          dstIp,
+          dstNode
+        };
+
+        formData = {
+          srcNode,
+          dstIp,
+          dstNode,
+          destinationMode
+        };
+        break;
+      case 'acl':
+        const filterName = container.querySelector('#filterName')?.value.trim() || '';
+        const aclSrcIp = container.querySelector('#srcIp')?.value.trim() || '';
+        const aclDstIp = container.querySelector('#dstIp')?.value.trim() || '';
+        const protocol = container.querySelector('#protocol')?.value || '';
+
+        // Save form values for preservation
+        aclFormValues = {
+          filterName,
+          srcIp: aclSrcIp,
+          dstIp: aclDstIp,
+          protocol
+        };
+
+        formData = {
+          filterName,
+          srcIp: aclSrcIp,
+          dstIp: aclDstIp,
+          protocol: protocol || null
+        };
+        break;
+      case 'routing':
+        const nodesInput = container.querySelector('#nodes')?.value.trim() || '';
+        const networkFilter = container.querySelector('#networkFilter')?.value.trim() || '';
+
+        // Save form values for preservation
+        routingFormValues = {
+          nodesInput,
+          networkFilter
+        };
+
+        formData = {
+          nodesInput,
+          networkFilter: networkFilter || null
+        };
+        break;
+    }
 
     try {
       isLoading = true;
@@ -421,13 +598,13 @@ export function createVerificationPanel(container, snapshotName, networkName = '
 
       switch (currentQueryType) {
         case 'reachability':
-          result = await executeReachabilityQuery();
+          result = await executeReachabilityQuery(formData);
           break;
         case 'acl':
-          result = await executeACLQuery();
+          result = await executeACLQuery(formData);
           break;
         case 'routing':
-          result = await executeRoutingQuery();
+          result = await executeRoutingQuery(formData);
           break;
         default:
           throw new Error('Unknown query type');
@@ -451,19 +628,53 @@ export function createVerificationPanel(container, snapshotName, networkName = '
 
   /**
    * Execute reachability query.
+   *
+   * @param {Object} formData - Form data extracted before render
+   * @param {string} formData.srcIp - Source IP address
+   * @param {string} formData.dstIp - Destination IP address
+   * @param {string|null} formData.srcNode - Optional source node
    */
-  async function executeReachabilityQuery() {
-    const srcIp = container.querySelector('#srcIp').value.trim();
-    const dstIp = container.querySelector('#dstIp').value.trim();
-    const srcNode = container.querySelector('#srcNode').value.trim() || null;
+  async function executeReachabilityQuery(formData) {
+    const { srcNode, destinationMode, dstNode } = formData;
+    let { dstIp } = formData;
 
-    if (!srcIp || !dstIp) {
-      throw new Error('Source IP and Destination IP are required');
+    if (!srcNode) {
+      throw new Error('Source Node is required');
+    }
+
+    // If destination mode is 'node', fetch the node's IP address
+    if (destinationMode === 'node' && dstNode) {
+      try {
+        const nodeDetails = await topologyService.fetchNodeDetails(dstNode, snapshotName, networkName);
+
+        // Extract first IP address from node's interfaces
+        if (nodeDetails.interfaces && nodeDetails.interfaces.length > 0) {
+          for (const iface of nodeDetails.interfaces) {
+            if (iface.ip_address && iface.ip_address !== 'N/A') {
+              // Extract IP from CIDR notation (e.g., "10.0.0.1/24" -> "10.0.0.1")
+              dstIp = iface.ip_address.split('/')[0];
+              console.log(`[VerificationPanel] Using destination IP ${dstIp} from node ${dstNode}`);
+              break;
+            }
+          }
+        }
+
+        if (!dstIp) {
+          throw new Error(`Could not find IP address for destination node ${dstNode}`);
+        }
+      } catch (error) {
+        console.error('[VerificationPanel] Failed to fetch destination node details:', error);
+        throw new Error(`Failed to get IP address for destination node ${dstNode}`);
+      }
+    }
+
+    if (!dstIp) {
+      throw new Error('Destination IP is required');
     }
 
     return await verificationService.verifyReachability(
       snapshotName,
-      srcIp,
+      null,  // src_ip - let backend use all IPs from source node
       dstIp,
       networkName,
       srcNode
@@ -472,12 +683,15 @@ export function createVerificationPanel(container, snapshotName, networkName = '
 
   /**
    * Execute ACL query.
+   *
+   * @param {Object} formData - Form data extracted before render
+   * @param {string} formData.filterName - ACL/filter name
+   * @param {string} formData.srcIp - Source IP address
+   * @param {string} formData.dstIp - Destination IP address
+   * @param {string|null} formData.protocol - Optional protocol
    */
-  async function executeACLQuery() {
-    const filterName = container.querySelector('#filterName').value.trim();
-    const srcIp = container.querySelector('#srcIp').value.trim();
-    const dstIp = container.querySelector('#dstIp').value.trim();
-    const protocol = container.querySelector('#protocol').value || null;
+  async function executeACLQuery(formData) {
+    const { filterName, srcIp, dstIp, protocol } = formData;
 
     if (!filterName || !srcIp || !dstIp) {
       throw new Error('Filter name, Source IP, and Destination IP are required');
@@ -495,10 +709,13 @@ export function createVerificationPanel(container, snapshotName, networkName = '
 
   /**
    * Execute routing query.
+   *
+   * @param {Object} formData - Form data extracted before render
+   * @param {string} formData.nodesInput - Comma-separated node names
+   * @param {string|null} formData.networkFilter - Optional network prefix filter
    */
-  async function executeRoutingQuery() {
-    const nodesInput = container.querySelector('#nodes').value.trim();
-    const networkFilter = container.querySelector('#networkFilter').value.trim() || null;
+  async function executeRoutingQuery(formData) {
+    const { nodesInput, networkFilter } = formData;
 
     const nodes = nodesInput
       ? nodesInput.split(',').map(n => n.trim()).filter(n => n.length > 0)
@@ -510,6 +727,28 @@ export function createVerificationPanel(container, snapshotName, networkName = '
       nodes,
       networkFilter
     );
+  }
+
+  /**
+   * Load node list from topology API.
+   */
+  async function loadNodeList() {
+    try {
+      const topology = await topologyService.getTopology(snapshotName, networkName);
+      nodeList = topology.nodes || [];
+      console.log('[VerificationPanel] Loaded node list:', nodeList.length, 'nodes');
+    } catch (error) {
+      console.error('[VerificationPanel] Failed to load node list:', error);
+      nodeList = [];
+    }
+  }
+
+  /**
+   * Initialize the component.
+   */
+  async function init() {
+    await loadNodeList();
+    render();
   }
 
   /**
@@ -527,7 +766,7 @@ export function createVerificationPanel(container, snapshotName, networkName = '
   }
 
   // Initial render
-  render();
+  init();
 
   // Return public API
   return {

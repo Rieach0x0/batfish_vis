@@ -6,6 +6,7 @@ reachability analysis, ACL testing, and routing table inspection.
 """
 
 import logging
+import re
 import time
 import uuid
 from typing import List, Dict, Optional, Any
@@ -48,7 +49,7 @@ class VerificationService:
     def verify_reachability(
         self,
         snapshot_name: str,
-        src_ip: str,
+        src_ip: Optional[str],
         dst_ip: str,
         network_name: str = "default",
         src_node: Optional[str] = None
@@ -80,7 +81,11 @@ class VerificationService:
             self.bf_session.set_snapshot(snapshot_name)
 
             # Build header constraints
-            headers = HeaderConstraints(srcIps=src_ip, dstIps=dst_ip)
+            if src_ip:
+                headers = HeaderConstraints(srcIps=src_ip, dstIps=dst_ip)
+            else:
+                # Only specify destination IP, let source be all IPs from startLocation
+                headers = HeaderConstraints(dstIps=dst_ip)
 
             logger.info(
                 f"Executing reachability query",
@@ -376,30 +381,138 @@ class VerificationService:
         flow_traces = []
 
         if df.empty:
+            logger.warning("Reachability query returned empty DataFrame")
             return flow_traces
 
-        for _, row in df.iterrows():
-            # Extract trace information
-            trace = row.get('Trace', None)
-            disposition = row.get('Outcome', 'UNKNOWN')
+        logger.info(f"DataFrame columns: {df.columns.tolist()}")
+        logger.info(f"DataFrame shape: {df.shape}")
 
-            hops = []
-            if trace and hasattr(trace, 'hops'):
-                for hop in trace.hops:
-                    flow_hop = FlowTraceHop(
-                        node=getattr(hop, 'node', 'unknown'),
-                        action=getattr(hop, 'action', 'UNKNOWN'),
-                        interface_in=getattr(hop, 'interface_in', None),
-                        interface_out=getattr(hop, 'interface_out', None)
-                    )
-                    hops.append(flow_hop)
+        for idx, row in df.iterrows():
+            # Extract trace information - Batfish uses 'Traces' (plural)
+            traces_list = row.get('Traces', row.get('Trace', None))
+            flow_obj = row.get('Flow', None)
 
-            flow_trace = FlowTrace(
-                disposition=str(disposition),
-                hops=hops
-            )
-            flow_traces.append(flow_trace)
+            # Disposition comes from the Flow object or trace
+            disposition = 'ACCEPTED'  # Default
+            if flow_obj:
+                disposition = str(flow_obj).split()[0] if hasattr(flow_obj, '__str__') else 'UNKNOWN'
 
+            if traces_list:
+                # traces_list is a ListWrapper containing one or more traces
+                # Process ALL traces, not just the first one
+                try:
+                    logger.debug(f"Row {idx}: traces_list type={type(traces_list)}, len={len(traces_list) if hasattr(traces_list, '__len__') else 'N/A'}")
+
+                    for trace_idx, trace in enumerate(traces_list):
+                        logger.debug(f"  Trace {trace_idx}: type={type(trace)}")
+
+                        # Initialize hops for this trace
+                        hops = []
+
+                        # trace is a pybatfish.datamodel.flow.Trace object
+                        # Check if it has a hops attribute
+                        if hasattr(trace, 'hops'):
+                            trace_hops = trace.hops
+                            logger.debug(f"  Trace {trace_idx} has hops attribute: {len(trace_hops)} hops")
+
+                            for hop_idx, hop in enumerate(trace_hops):
+                                logger.debug(f"    Hop {hop_idx}: type={type(hop)}")
+
+                                # Hop is a pybatfish.datamodel.flow.Hop object
+                                # Parse the string representation to extract node and steps
+                                hop_str = str(hop)
+                                logger.debug(f"    Hop {hop_idx} string (first 200 chars): {hop_str[:200]}")
+
+                                # Parse hop string - format is like:
+                                # ACCEPTED\n1. node: as2border1\n  ORIGINATED(default)\n  FORWARDED(...)\n  TRANSMITTED(GigabitEthernet2/0)\n2. node: as2core2\n  RECEIVED(GigabitEthernet1/0)\n  ACCEPTED(...)
+
+                                lines = hop_str.split('\n')
+                                current_node = None
+                                actions = []
+                                interface_in = None
+                                interface_out = None
+
+                                # Compile regex pattern for node detection: "node: xxx" or "N. node: xxx" (N = any number)
+                                node_pattern = re.compile(r'^(\d+\.\s*)?node:\s*(.+)$')
+
+                                for line in lines:
+                                    line = line.strip()
+
+                                    # Extract node name using regex pattern
+                                    node_match = node_pattern.match(line)
+                                    if node_match:
+                                        # If we've already collected data for a previous node, save it
+                                        if current_node and actions:
+                                            action = ' → '.join(actions) if actions else 'FORWARD'
+                                            flow_hop = FlowTraceHop(
+                                                node=current_node,
+                                                action=action,
+                                                interface_in=interface_in,
+                                                interface_out=interface_out
+                                            )
+                                            hops.append(flow_hop)
+                                            logger.debug(f"      Added hop for node {current_node}")
+
+                                        # Start new node - extract hostname from match group 2
+                                        current_node = node_match.group(2).strip()
+                                        actions = []
+                                        interface_in = None
+                                        interface_out = None
+                                        logger.debug(f"      Processing node: {current_node}")
+
+                                    # Extract actions and interfaces
+                                    elif current_node:
+                                        if line.startswith('RECEIVED('):
+                                            actions.append('RECEIVED')
+                                            if '(' in line and ')' in line:
+                                                interface_in = line.split('(')[1].split(')')[0]
+                                        elif line.startswith('TRANSMITTED('):
+                                            actions.append('TRANSMITTED')
+                                            if '(' in line and ')' in line:
+                                                interface_out = line.split('(')[1].split(')')[0]
+                                        elif line.startswith('ORIGINATED('):
+                                            actions.append('ORIGINATED')
+                                        elif line.startswith('FORWARDED('):
+                                            actions.append('FORWARDED')
+                                        elif line.startswith('ACCEPTED('):
+                                            actions.append('ACCEPTED')
+                                            if '(' in line and ')' in line:
+                                                iface = line.split('(')[1].split(')')[0]
+                                                if not interface_out:
+                                                    interface_out = iface
+                                        elif line.startswith('PERMITTED('):
+                                            actions.append('PERMITTED')
+
+                                # Add the last node
+                                if current_node and actions:
+                                    action = ' → '.join(actions) if actions else 'FORWARD'
+                                    flow_hop = FlowTraceHop(
+                                        node=current_node,
+                                        action=action,
+                                        interface_in=interface_in,
+                                        interface_out=interface_out
+                                    )
+                                    hops.append(flow_hop)
+                                    logger.debug(f"      Added final hop for node {current_node}")
+
+                                logger.debug(f"    Finished processing hop {hop_idx}, total hops now: {len(hops)}")
+                        else:
+                            logger.warning(f"  Trace {trace_idx} does not have hops attribute, type={type(trace)}")
+
+                        # Create a FlowTrace for this trace
+                        flow_trace = FlowTrace(
+                            disposition=disposition,
+                            hops=hops
+                        )
+                        flow_traces.append(flow_trace)
+                        logger.debug(f"  Created FlowTrace for trace {trace_idx} with {len(hops)} hops")
+
+                except Exception as e:
+                    logger.error(f"Error parsing trace: {e}", exc_info=True)
+            else:
+                logger.warning(f"Row {idx}: traces_list is None or empty")
+
+        logger.info(f"Parsed {len(flow_traces)} flow traces with total {sum(len(ft.hops) for ft in flow_traces)} hops")
         return flow_traces
 
     def _parse_acl_results(self, df) -> List[ACLMatchResult]:

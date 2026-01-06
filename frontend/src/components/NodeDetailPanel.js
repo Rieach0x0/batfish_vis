@@ -40,12 +40,12 @@ export class NodeDetailPanel {
         <div class="panel-backdrop"></div>
         <div class="panel-container">
           <div class="panel-header">
-            <h2 class="panel-title">Node Details</h2>
-            <button class="panel-close-btn" aria-label="Close panel">&times;</button>
+            <h2 class="panel-title">ノード詳細</h2>
+            <button class="panel-close-btn" aria-label="パネルを閉じる">&times;</button>
           </div>
           <div class="panel-loading" style="display: none;">
             <div class="loading-spinner"></div>
-            <p>Loading node details...</p>
+            <p>ノード詳細を読み込み中...</p>
           </div>
           <div class="panel-error" style="display: none;">
             <p class="error-message"></p>
@@ -128,7 +128,7 @@ export class NodeDetailPanel {
       );
 
       if (!response.ok) {
-        throw new Error(`Failed to fetch node details: ${response.statusText}`);
+        throw new Error(`ノード詳細の取得に失敗しました: ${response.statusText}`);
       }
 
       const nodeDetail = await response.json();
@@ -241,40 +241,40 @@ export class NodeDetailPanel {
 
     const contentHTML = `
       <div class="node-detail-section">
-        <h3>Device Information</h3>
+        <h3>デバイス情報</h3>
         <dl class="device-info">
-          <dt>Hostname:</dt>
+          <dt>ホスト名:</dt>
           <dd>${this.escapeHtml(nodeDetail.hostname)}</dd>
 
-          <dt>Device Type:</dt>
-          <dd>${nodeDetail.device_type || 'N/A'}</dd>
+          <dt>デバイスタイプ:</dt>
+          <dd>${nodeDetail.device_type || '不明'}</dd>
 
-          <dt>Vendor:</dt>
-          <dd>${nodeDetail.vendor || 'N/A'}</dd>
+          <dt>ベンダー:</dt>
+          <dd>${nodeDetail.vendor || '不明'}</dd>
 
-          <dt>Model:</dt>
-          <dd>${nodeDetail.model || 'N/A'}</dd>
+          <dt>モデル:</dt>
+          <dd>${nodeDetail.model || '不明'}</dd>
 
-          <dt>OS Version:</dt>
-          <dd>${nodeDetail.os_version || 'N/A'}</dd>
+          <dt>OSバージョン:</dt>
+          <dd>${nodeDetail.os_version || '不明'}</dd>
 
-          <dt>Status:</dt>
+          <dt>ステータス:</dt>
           <dd class="status-${nodeDetail.status}">${nodeDetail.status}</dd>
 
-          <dt>Interface Count:</dt>
+          <dt>インターフェース数:</dt>
           <dd>${nodeDetail.interface_count}</dd>
         </dl>
       </div>
 
       <div class="node-detail-section">
-        <h3>Interfaces</h3>
+        <h3>インターフェース</h3>
         ${this.renderInterfaces(nodeDetail.interfaces)}
       </div>
 
       <div class="node-detail-section metadata">
-        <h4>Snapshot Information</h4>
-        <p><strong>Snapshot:</strong> ${this.escapeHtml(nodeDetail.metadata.snapshot_name)}</p>
-        <p><strong>Last Updated:</strong> ${this.formatDateTime(nodeDetail.metadata.last_updated)}</p>
+        <h4>スナップショット情報</h4>
+        <p><strong>スナップショット:</strong> ${this.escapeHtml(nodeDetail.metadata.snapshot_name)}</p>
+        <p><strong>最終更新:</strong> ${this.formatDateTime(nodeDetail.metadata.last_updated)}</p>
       </div>
     `;
 
@@ -288,13 +288,13 @@ export class NodeDetailPanel {
    */
   renderInterfaces(interfaces) {
     if (!interfaces || interfaces.length === 0) {
-      return '<p class="no-interfaces">No interfaces configured</p>';
+      return '<p class="no-interfaces">設定されたインターフェースがありません</p>';
     }
 
     const interfaceItems = interfaces.map(iface => {
       const ipAddresses = iface.ip_addresses && iface.ip_addresses.length > 0
         ? iface.ip_addresses.join(', ')
-        : 'No IP assigned';
+        : 'IPアドレスなし';
 
       const statusClass = iface.active ? 'active' : 'inactive';
 
@@ -302,15 +302,15 @@ export class NodeDetailPanel {
         <div class="interface-item ${statusClass}">
           <div class="interface-header">
             <span class="interface-name">${this.escapeHtml(iface.name)}</span>
-            <span class="interface-status ${statusClass}">${iface.active ? 'Active' : 'Inactive'}</span>
+            <span class="interface-status ${statusClass}">${iface.active ? '有効' : '無効'}</span>
           </div>
           <div class="interface-details">
             <div class="interface-ips">
               <strong>IP:</strong> ${ipAddresses}
             </div>
-            ${iface.description ? `<div class="interface-description"><strong>Description:</strong> ${this.escapeHtml(iface.description)}</div>` : ''}
+            ${iface.description ? `<div class="interface-description"><strong>説明:</strong> ${this.escapeHtml(iface.description)}</div>` : ''}
             ${iface.vlan !== null && iface.vlan !== undefined ? `<div class="interface-vlan"><strong>VLAN:</strong> ${iface.vlan}</div>` : ''}
-            ${iface.bandwidth_mbps !== null && iface.bandwidth_mbps !== undefined ? `<div class="interface-bandwidth"><strong>Bandwidth:</strong> ${iface.bandwidth_mbps} Mbps</div>` : ''}
+            ${iface.bandwidth_mbps !== null && iface.bandwidth_mbps !== undefined ? `<div class="interface-bandwidth"><strong>帯域幅:</strong> ${iface.bandwidth_mbps} Mbps</div>` : ''}
             ${iface.mtu !== null && iface.mtu !== undefined ? `<div class="interface-mtu"><strong>MTU:</strong> ${iface.mtu}</div>` : ''}
           </div>
         </div>
@@ -338,8 +338,8 @@ export class NodeDetailPanel {
    * @returns {string} Formatted datetime
    */
   formatDateTime(datetime) {
-    if (!datetime) return 'N/A';
+    if (!datetime) return '不明';
     const date = new Date(datetime);
-    return date.toLocaleString();
+    return date.toLocaleString('ja-JP');
   }
 }

@@ -11,4 +11,5 @@ export default {
     'src/**/*.js',
     '!src/main.js',
   ],
+  setupFiles: ['<rootDir>/tests/setup.js'],
 };
