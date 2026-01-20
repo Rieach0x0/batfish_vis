@@ -27,12 +27,15 @@ export function createVerificationPanel(container, snapshotName, networkName = '
   let selectedFlowTraceIndex = null;
   let nodeList = [];
   let destinationMode = 'ip'; // 'node' or 'ip'
+  let dstNodeIpAddresses = []; // IP addresses for selected destination node
+  let isLoadingDstNodeIps = false; // Loading state for fetching IPs
 
   // Form values to preserve after query execution
   let reachabilityFormValues = {
     srcNode: '',
     dstIp: '',
-    dstNode: ''
+    dstNode: '',
+    dstNodeIp: '' // Selected IP for destination node
   };
 
   let aclFormValues = {
@@ -143,6 +146,21 @@ export function createVerificationPanel(container, snapshotName, networkName = '
                 <option value="">-- 宛先ノードを選択 --</option>
                 ${nodeOptionsForDst}
               </select>
+            </div>
+
+            <div class="form-group" id="dstNodeIpGroup" style="display: ${destinationMode === 'node' && dstNodeIpAddresses.length > 0 ? 'block' : 'none'}">
+              <label for="dstNodeIp">宛先IPアドレス *</label>
+              ${isLoadingDstNodeIps ? `
+                <div class="loading-text">IPアドレスを読み込み中...</div>
+              ` : `
+                <select id="dstNodeIp" class="form-control" ${destinationMode === 'node' && dstNodeIpAddresses.length > 0 ? 'required' : ''}>
+                  <option value="">-- IPアドレスを選択 --</option>
+                  ${dstNodeIpAddresses.map(ip =>
+                    `<option value="${ip}" ${ip === reachabilityFormValues.dstNodeIp ? 'selected' : ''}>${ip}</option>`
+                  ).join('')}
+                </select>
+              `}
+              <small>選択したノードのインターフェースIPアドレス</small>
             </div>
 
             <button id="executeQuery" class="btn btn-primary" ${isLoading ? 'disabled' : ''}>
@@ -446,12 +464,47 @@ export function createVerificationPanel(container, snapshotName, networkName = '
   }
 
   /**
+   * Save current form values before re-rendering.
+   * This preserves user selections during render cycles.
+   */
+  function saveCurrentFormValues() {
+    if (currentQueryType === 'reachability') {
+      const srcNodeEl = container.querySelector('#srcNode');
+      const dstIpEl = container.querySelector('#dstIp');
+      const dstNodeEl = container.querySelector('#dstNode');
+      const dstNodeIpEl = container.querySelector('#dstNodeIp');
+
+      if (srcNodeEl) reachabilityFormValues.srcNode = srcNodeEl.value.trim();
+      if (dstIpEl) reachabilityFormValues.dstIp = dstIpEl.value.trim();
+      if (dstNodeEl) reachabilityFormValues.dstNode = dstNodeEl.value.trim();
+      if (dstNodeIpEl) reachabilityFormValues.dstNodeIp = dstNodeIpEl.value.trim();
+    } else if (currentQueryType === 'acl') {
+      const filterNameEl = container.querySelector('#filterName');
+      const srcIpEl = container.querySelector('#srcIp');
+      const dstIpEl = container.querySelector('#dstIp');
+      const protocolEl = container.querySelector('#protocol');
+
+      if (filterNameEl) aclFormValues.filterName = filterNameEl.value.trim();
+      if (srcIpEl) aclFormValues.srcIp = srcIpEl.value.trim();
+      if (dstIpEl) aclFormValues.dstIp = dstIpEl.value.trim();
+      if (protocolEl) aclFormValues.protocol = protocolEl.value;
+    } else if (currentQueryType === 'routing') {
+      const nodesEl = container.querySelector('#nodes');
+      const networkFilterEl = container.querySelector('#networkFilter');
+
+      if (nodesEl) routingFormValues.nodesInput = nodesEl.value.trim();
+      if (networkFilterEl) routingFormValues.networkFilter = networkFilterEl.value.trim();
+    }
+  }
+
+  /**
    * Attach event listeners.
    */
   function attachEventListeners() {
     // Query type buttons
     container.querySelectorAll('.query-type-btn').forEach(btn => {
       btn.addEventListener('click', () => {
+        saveCurrentFormValues();
         currentQueryType = btn.dataset.type;
         render();
       });
@@ -460,10 +513,28 @@ export function createVerificationPanel(container, snapshotName, networkName = '
     // Destination mode radio buttons (for reachability)
     container.querySelectorAll('input[name="dstMode"]').forEach(radio => {
       radio.addEventListener('change', (event) => {
+        saveCurrentFormValues();
         destinationMode = event.target.value;
+        // Clear IP addresses when switching modes
+        dstNodeIpAddresses = [];
+        reachabilityFormValues.dstNodeIp = '';
         render();
       });
     });
+
+    // Source node selection (for reachability)
+    const srcNodeSelect = container.querySelector('#srcNode');
+    if (srcNodeSelect) {
+      srcNodeSelect.addEventListener('change', (event) => {
+        reachabilityFormValues.srcNode = event.target.value;
+      });
+    }
+
+    // Destination node selection (for reachability)
+    const dstNodeSelect = container.querySelector('#dstNode');
+    if (dstNodeSelect) {
+      dstNodeSelect.addEventListener('change', handleDstNodeChange);
+    }
 
     // Execute query button
     const executeBtn = container.querySelector('#executeQuery');
@@ -475,6 +546,72 @@ export function createVerificationPanel(container, snapshotName, networkName = '
     container.querySelectorAll('.flow-trace').forEach(traceEl => {
       traceEl.addEventListener('click', handleFlowTraceClick);
     });
+  }
+
+  /**
+   * Handle destination node selection change.
+   * Fetches IP addresses for the selected node.
+   */
+  async function handleDstNodeChange(event) {
+    const selectedNode = event.target.value;
+
+    // Save selected node to form values
+    reachabilityFormValues.dstNode = selectedNode;
+
+    if (!selectedNode) {
+      // Clear IP addresses if no node selected
+      dstNodeIpAddresses = [];
+      reachabilityFormValues.dstNodeIp = '';
+      saveCurrentFormValues();
+      render();
+      return;
+    }
+
+    // Fetch IP addresses for selected node
+    isLoadingDstNodeIps = true;
+    dstNodeIpAddresses = [];
+    reachabilityFormValues.dstNodeIp = '';
+    saveCurrentFormValues();
+    render();
+
+    try {
+      const nodeDetails = await topologyService.fetchNodeDetails(selectedNode, snapshotName, networkName);
+
+      // Extract all IP addresses from node's interfaces
+      const ipAddresses = [];
+      if (nodeDetails.interfaces && nodeDetails.interfaces.length > 0) {
+        for (const iface of nodeDetails.interfaces) {
+          if (iface.ip_addresses && Array.isArray(iface.ip_addresses) && iface.ip_addresses.length > 0) {
+            // Add all IP addresses from this interface
+            for (const ip of iface.ip_addresses) {
+              if (ip && ip !== 'N/A') {
+                // Extract IP from CIDR notation (e.g., "10.0.0.1/24" -> "10.0.0.1")
+                const ipOnly = ip.split('/')[0];
+                if (ipOnly && !ipAddresses.includes(ipOnly)) {
+                  ipAddresses.push(ipOnly);
+                }
+              }
+            }
+          }
+        }
+      }
+
+      dstNodeIpAddresses = ipAddresses;
+
+      // Auto-select first IP if available
+      if (ipAddresses.length > 0) {
+        reachabilityFormValues.dstNodeIp = ipAddresses[0];
+      }
+
+      console.log(`[VerificationPanel] Found ${ipAddresses.length} IP addresses for node ${selectedNode}:`, ipAddresses);
+    } catch (error) {
+      console.error('[VerificationPanel] Failed to fetch node IP addresses:', error);
+      alert(`ノードのIPアドレス取得に失敗しました: ${error.message}`);
+    } finally {
+      isLoadingDstNodeIps = false;
+      saveCurrentFormValues();
+      render();
+    }
   }
 
   /**
@@ -511,6 +648,7 @@ export function createVerificationPanel(container, snapshotName, networkName = '
     }
 
     // Re-render to update selection state
+    saveCurrentFormValues();
     render();
   }
 
@@ -530,25 +668,29 @@ export function createVerificationPanel(container, snapshotName, networkName = '
 
         let dstIp = '';
         let dstNode = '';
+        let dstNodeIp = '';
 
         if (destinationMode === 'ip') {
           dstIp = container.querySelector('#dstIp')?.value.trim() || '';
         } else {
-          // Node mode: get destination node
+          // Node mode: get destination node and selected IP
           dstNode = container.querySelector('#dstNode')?.value.trim() || '';
+          dstNodeIp = container.querySelector('#dstNodeIp')?.value.trim() || '';
         }
 
         // Save form values for preservation
         reachabilityFormValues = {
           srcNode,
           dstIp,
-          dstNode
+          dstNode,
+          dstNodeIp
         };
 
         formData = {
           srcNode,
           dstIp,
           dstNode,
+          dstNodeIp,
           destinationMode
         };
         break;
@@ -630,46 +772,34 @@ export function createVerificationPanel(container, snapshotName, networkName = '
    * Execute reachability query.
    *
    * @param {Object} formData - Form data extracted before render
-   * @param {string} formData.srcIp - Source IP address
-   * @param {string} formData.dstIp - Destination IP address
-   * @param {string|null} formData.srcNode - Optional source node
+   * @param {string} formData.srcNode - Source node hostname
+   * @param {string} formData.dstIp - Destination IP address (when mode is 'ip')
+   * @param {string} formData.dstNode - Destination node hostname (when mode is 'node')
+   * @param {string} formData.dstNodeIp - Selected destination IP (when mode is 'node')
+   * @param {string} formData.destinationMode - 'ip' or 'node'
    */
   async function executeReachabilityQuery(formData) {
-    const { srcNode, destinationMode, dstNode } = formData;
+    const { srcNode, destinationMode, dstNode, dstNodeIp } = formData;
     let { dstIp } = formData;
 
     if (!srcNode) {
-      throw new Error('Source Node is required');
+      throw new Error('送信元ノードは必須です');
     }
 
-    // If destination mode is 'node', fetch the node's IP address
-    if (destinationMode === 'node' && dstNode) {
-      try {
-        const nodeDetails = await topologyService.fetchNodeDetails(dstNode, snapshotName, networkName);
-
-        // Extract first IP address from node's interfaces
-        if (nodeDetails.interfaces && nodeDetails.interfaces.length > 0) {
-          for (const iface of nodeDetails.interfaces) {
-            if (iface.ip_address && iface.ip_address !== 'N/A') {
-              // Extract IP from CIDR notation (e.g., "10.0.0.1/24" -> "10.0.0.1")
-              dstIp = iface.ip_address.split('/')[0];
-              console.log(`[VerificationPanel] Using destination IP ${dstIp} from node ${dstNode}`);
-              break;
-            }
-          }
-        }
-
-        if (!dstIp) {
-          throw new Error(`Could not find IP address for destination node ${dstNode}`);
-        }
-      } catch (error) {
-        console.error('[VerificationPanel] Failed to fetch destination node details:', error);
-        throw new Error(`Failed to get IP address for destination node ${dstNode}`);
+    // If destination mode is 'node', use the selected IP address
+    if (destinationMode === 'node') {
+      if (!dstNode) {
+        throw new Error('宛先ノードは必須です');
       }
+      if (!dstNodeIp) {
+        throw new Error('宛先IPアドレスを選択してください');
+      }
+      dstIp = dstNodeIp;
+      console.log(`[VerificationPanel] Using selected destination IP ${dstIp} from node ${dstNode}`);
     }
 
     if (!dstIp) {
-      throw new Error('Destination IP is required');
+      throw new Error('宛先IPアドレスは必須です');
     }
 
     return await verificationService.verifyReachability(

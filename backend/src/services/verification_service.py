@@ -258,6 +258,16 @@ class VerificationService:
             execution_time_ms = int((time.time() - start_time) * 1000)
             logger.error(f"ACL verification query failed: {str(e)}", extra={"query_id": query_id})
 
+            # Enhanced error message for "No matching filters"
+            error_message = str(e)
+            if "No matching filters" in error_message:
+                # Provide a simplified error message without querying for available filters
+                # (querying for filters can cause additional hangs/timeouts)
+                error_message = (
+                    f"指定されたフィルタ名 '{filter_name}' に一致するフィルタが見つかりません。\n"
+                    "ネットワーク機器の設定にACL/フィルタが含まれているか、フィルタ名が正しいか確認してください。"
+                )
+
             return VerificationResult(
                 query_id=query_id,
                 query_type="acl",
@@ -271,7 +281,7 @@ class VerificationService:
                 },
                 status="FAILED",
                 execution_time_ms=execution_time_ms,
-                error_message=str(e)
+                error_message=error_message
             )
 
     def verify_routing(
@@ -375,6 +385,48 @@ class VerificationService:
             )
 
     # Helper methods for parsing Batfish results
+
+    def _get_available_filters(self, network_name: str, snapshot_name: str) -> List[dict]:
+        """
+        Get list of available ACL/filters in the snapshot.
+
+        Returns:
+            List of dicts with 'node' and 'filter' keys
+        """
+        try:
+            self.bf_session.set_network(network_name)
+            self.bf_session.set_snapshot(snapshot_name)
+
+            # Use nodeProperties query to get filter names
+            answer = self.bf.q.nodeProperties(properties="Filters").answer()
+            df = answer.frame()
+
+            filters = []
+            if not df.empty and 'Filters' in df.columns:
+                for idx, row in df.iterrows():
+                    node_name = row.get('Node', 'unknown')
+                    filters_obj = row.get('Filters', [])
+
+                    # Filters_obj might be a list or a string representation
+                    if filters_obj:
+                        # Try to extract filter names
+                        if isinstance(filters_obj, list):
+                            for f in filters_obj:
+                                filter_name = str(f) if not isinstance(f, str) else f
+                                filters.append({'node': node_name, 'filter': filter_name})
+                        else:
+                            # Parse string representation
+                            filter_str = str(filters_obj)
+                            # Simple extraction - might need refinement based on actual format
+                            if filter_str and filter_str != '[]':
+                                filters.append({'node': node_name, 'filter': filter_str[:50]})
+
+            logger.info(f"Found {len(filters)} filters in snapshot {snapshot_name}")
+            return filters
+
+        except Exception as e:
+            logger.warning(f"Failed to get available filters: {str(e)}")
+            return []
 
     def _parse_flow_traces(self, df) -> List[FlowTrace]:
         """Parse flow traces from reachability query results."""
