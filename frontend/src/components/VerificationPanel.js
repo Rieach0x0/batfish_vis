@@ -35,7 +35,9 @@ export function createVerificationPanel(container, snapshotName, networkName = '
     srcNode: '',
     dstIp: '',
     dstNode: '',
-    dstNodeIp: '' // Selected IP for destination node
+    dstNodeIp: '', // Selected IP for destination node
+    protocol: '', // ICMP, TCP, UDP, or empty for all
+    dstPort: '' // Destination port for TCP/UDP
   };
 
   let aclFormValues = {
@@ -48,6 +50,13 @@ export function createVerificationPanel(container, snapshotName, networkName = '
   let routingFormValues = {
     nodesInput: '',
     networkFilter: ''
+  };
+
+  let bulkReachabilityFormValues = {
+    dstIp: '',
+    protocol: '',
+    dstPort: '',
+    maxParallel: '10'
   };
 
   const onFlowTraceSelect = options.onFlowTraceSelect || null;
@@ -63,6 +72,9 @@ export function createVerificationPanel(container, snapshotName, networkName = '
           <div class="query-type-selector">
             <button class="query-type-btn ${currentQueryType === 'reachability' ? 'active' : ''}" data-type="reachability">
               到達性分析
+            </button>
+            <button class="query-type-btn ${currentQueryType === 'bulk-reachability' ? 'active' : ''}" data-type="bulk-reachability">
+              一括到達性
             </button>
             <button class="query-type-btn ${currentQueryType === 'acl' ? 'active' : ''}" data-type="acl">
               ACLテスト
@@ -163,6 +175,23 @@ export function createVerificationPanel(container, snapshotName, networkName = '
               <small>選択したノードのインターフェースIPアドレス</small>
             </div>
 
+            <div class="form-group">
+              <label for="protocol">プロトコル</label>
+              <select id="protocol" class="form-control">
+                <option value="" ${reachabilityFormValues.protocol === '' ? 'selected' : ''}>すべて</option>
+                <option value="ICMP" ${reachabilityFormValues.protocol === 'ICMP' ? 'selected' : ''}>ICMP</option>
+                <option value="TCP" ${reachabilityFormValues.protocol === 'TCP' ? 'selected' : ''}>TCP</option>
+                <option value="UDP" ${reachabilityFormValues.protocol === 'UDP' ? 'selected' : ''}>UDP</option>
+              </select>
+              <small>検証するプロトコルを指定</small>
+            </div>
+
+            <div class="form-group" id="dstPortGroup" style="display: ${reachabilityFormValues.protocol === 'TCP' || reachabilityFormValues.protocol === 'UDP' ? 'block' : 'none'}">
+              <label for="dstPort">宛先ポート番号</label>
+              <input type="number" id="dstPort" class="form-control" placeholder="80" min="1" max="65535" value="${reachabilityFormValues.dstPort}">
+              <small>TCP/UDP検証時のポート番号（1-65535）</small>
+            </div>
+
             <button id="executeQuery" class="btn btn-primary" ${isLoading ? 'disabled' : ''}>
               ${isLoading ? '実行中...' : 'クエリ実行'}
             </button>
@@ -203,6 +232,45 @@ export function createVerificationPanel(container, snapshotName, networkName = '
 
             <button id="executeQuery" class="btn btn-primary" ${isLoading ? 'disabled' : ''}>
               ${isLoading ? '実行中...' : 'クエリ実行'}
+            </button>
+          </div>
+        `;
+
+      case 'bulk-reachability':
+        return `
+          <div class="query-form">
+            <h4>一括到達性テスト</h4>
+            <p class="form-description">全ノードから指定した宛先への到達可能性を一括テストします</p>
+
+            <div class="form-group">
+              <label for="bulkDstIp">宛先IPアドレス *</label>
+              <input type="text" id="bulkDstIp" class="form-control" placeholder="8.8.8.8" value="${bulkReachabilityFormValues.dstIp}" required>
+              <small>DNSサーバやNTPサーバなど、全ノードから到達性を確認したいIPアドレス</small>
+            </div>
+
+            <div class="form-group">
+              <label for="bulkProtocol">プロトコル</label>
+              <select id="bulkProtocol" class="form-control">
+                <option value="" ${bulkReachabilityFormValues.protocol === '' ? 'selected' : ''}>すべて</option>
+                <option value="ICMP" ${bulkReachabilityFormValues.protocol === 'ICMP' ? 'selected' : ''}>ICMP</option>
+                <option value="TCP" ${bulkReachabilityFormValues.protocol === 'TCP' ? 'selected' : ''}>TCP</option>
+                <option value="UDP" ${bulkReachabilityFormValues.protocol === 'UDP' ? 'selected' : ''}>UDP</option>
+              </select>
+            </div>
+
+            <div class="form-group" id="bulkDstPortGroup" style="display: ${bulkReachabilityFormValues.protocol === 'TCP' || bulkReachabilityFormValues.protocol === 'UDP' ? 'block' : 'none'}">
+              <label for="bulkDstPort">宛先ポート番号</label>
+              <input type="number" id="bulkDstPort" class="form-control" placeholder="53" min="1" max="65535" value="${bulkReachabilityFormValues.dstPort}">
+            </div>
+
+            <div class="form-group">
+              <label for="maxParallel">最大並列数</label>
+              <input type="number" id="maxParallel" class="form-control" placeholder="10" min="1" max="50" value="${bulkReachabilityFormValues.maxParallel}">
+              <small>同時に実行するクエリ数（1-50、デフォルト: 10）</small>
+            </div>
+
+            <button id="executeQuery" class="btn btn-primary" ${isLoading ? 'disabled' : ''}>
+              ${isLoading ? '実行中...' : '全ノードからテスト'}
             </button>
           </div>
         `;
@@ -285,6 +353,8 @@ export function createVerificationPanel(container, snapshotName, networkName = '
     switch (result.query_type) {
       case 'reachability':
         return renderReachabilityResults(result);
+      case 'bulk-reachability':
+        return renderBulkReachabilityResults(result);
       case 'acl':
         return renderACLResults(result);
       case 'routing':
@@ -292,6 +362,74 @@ export function createVerificationPanel(container, snapshotName, networkName = '
       default:
         return '<p>Unknown query type</p>';
     }
+  }
+
+  /**
+   * Render bulk reachability results.
+   */
+  function renderBulkReachabilityResults(result) {
+    if (!result.results || result.results.length === 0) {
+      return '<p class="no-results">テスト結果がありません。</p>';
+    }
+
+    const { total_nodes, reachable_count, unreachable_count, error_count } = result;
+
+    function getStatusDisplay(status) {
+      switch (status) {
+        case 'REACHABLE':
+          return { icon: '✓', class: 'status-reachable', label: '到達可能' };
+        case 'UNREACHABLE':
+          return { icon: '✗', class: 'status-unreachable', label: '到達不可' };
+        case 'ERROR':
+          return { icon: '!', class: 'status-error', label: 'エラー' };
+        default:
+          return { icon: '?', class: 'status-unknown', label: '不明' };
+      }
+    }
+
+    let html = `
+      <div class="bulk-reachability-results">
+        <div class="bulk-summary">
+          <div class="summary-stats">
+            <span class="stat-item">テスト対象: <strong>${total_nodes}</strong>ノード</span>
+            <span class="stat-item stat-reachable">到達可能: <strong>${reachable_count}</strong></span>
+            <span class="stat-item stat-unreachable">到達不可: <strong>${unreachable_count}</strong></span>
+            <span class="stat-item stat-error">エラー: <strong>${error_count}</strong></span>
+          </div>
+        </div>
+        <div class="bulk-results-list">
+          <table class="results-table">
+            <thead>
+              <tr>
+                <th>ノード</th>
+                <th>ステータス</th>
+                <th>理由</th>
+              </tr>
+            </thead>
+            <tbody>
+    `;
+
+    result.results.forEach((r, index) => {
+      const statusDisplay = getStatusDisplay(r.status);
+      html += `
+        <tr class="result-row ${statusDisplay.class}" data-index="${index}">
+          <td class="node-name">${r.node}</td>
+          <td class="result-status">
+            <span class="status-badge ${statusDisplay.class}">${statusDisplay.icon} ${statusDisplay.label}</span>
+          </td>
+          <td class="failure-reason">${r.failure_reason || r.disposition || '-'}</td>
+        </tr>
+      `;
+    });
+
+    html += `
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    return html;
   }
 
   /**
@@ -457,6 +595,7 @@ export function createVerificationPanel(container, snapshotName, networkName = '
   function getQueryTypeLabel(type) {
     const labels = {
       'reachability': '到達性分析',
+      'bulk-reachability': '一括到達性',
       'acl': 'ACLテスト',
       'routing': 'ルーティング'
     };
@@ -473,11 +612,15 @@ export function createVerificationPanel(container, snapshotName, networkName = '
       const dstIpEl = container.querySelector('#dstIp');
       const dstNodeEl = container.querySelector('#dstNode');
       const dstNodeIpEl = container.querySelector('#dstNodeIp');
+      const protocolEl = container.querySelector('#protocol');
+      const dstPortEl = container.querySelector('#dstPort');
 
       if (srcNodeEl) reachabilityFormValues.srcNode = srcNodeEl.value.trim();
       if (dstIpEl) reachabilityFormValues.dstIp = dstIpEl.value.trim();
       if (dstNodeEl) reachabilityFormValues.dstNode = dstNodeEl.value.trim();
       if (dstNodeIpEl) reachabilityFormValues.dstNodeIp = dstNodeIpEl.value.trim();
+      if (protocolEl) reachabilityFormValues.protocol = protocolEl.value;
+      if (dstPortEl) reachabilityFormValues.dstPort = dstPortEl.value.trim();
     } else if (currentQueryType === 'acl') {
       const filterNameEl = container.querySelector('#filterName');
       const srcIpEl = container.querySelector('#srcIp');
@@ -494,6 +637,16 @@ export function createVerificationPanel(container, snapshotName, networkName = '
 
       if (nodesEl) routingFormValues.nodesInput = nodesEl.value.trim();
       if (networkFilterEl) routingFormValues.networkFilter = networkFilterEl.value.trim();
+    } else if (currentQueryType === 'bulk-reachability') {
+      const bulkDstIpEl = container.querySelector('#bulkDstIp');
+      const bulkProtocolEl = container.querySelector('#bulkProtocol');
+      const bulkDstPortEl = container.querySelector('#bulkDstPort');
+      const maxParallelEl = container.querySelector('#maxParallel');
+
+      if (bulkDstIpEl) bulkReachabilityFormValues.dstIp = bulkDstIpEl.value.trim();
+      if (bulkProtocolEl) bulkReachabilityFormValues.protocol = bulkProtocolEl.value;
+      if (bulkDstPortEl) bulkReachabilityFormValues.dstPort = bulkDstPortEl.value.trim();
+      if (maxParallelEl) bulkReachabilityFormValues.maxParallel = maxParallelEl.value.trim();
     }
   }
 
@@ -534,6 +687,30 @@ export function createVerificationPanel(container, snapshotName, networkName = '
     const dstNodeSelect = container.querySelector('#dstNode');
     if (dstNodeSelect) {
       dstNodeSelect.addEventListener('change', handleDstNodeChange);
+    }
+
+    // Protocol selection (for reachability) - show/hide port field
+    const protocolSelect = container.querySelector('#protocol');
+    if (protocolSelect) {
+      protocolSelect.addEventListener('change', (event) => {
+        reachabilityFormValues.protocol = event.target.value;
+        const dstPortGroup = container.querySelector('#dstPortGroup');
+        if (dstPortGroup) {
+          dstPortGroup.style.display = (event.target.value === 'TCP' || event.target.value === 'UDP') ? 'block' : 'none';
+        }
+      });
+    }
+
+    // Protocol selection (for bulk reachability) - show/hide port field
+    const bulkProtocolSelect = container.querySelector('#bulkProtocol');
+    if (bulkProtocolSelect) {
+      bulkProtocolSelect.addEventListener('change', (event) => {
+        bulkReachabilityFormValues.protocol = event.target.value;
+        const bulkDstPortGroup = container.querySelector('#bulkDstPortGroup');
+        if (bulkDstPortGroup) {
+          bulkDstPortGroup.style.display = (event.target.value === 'TCP' || event.target.value === 'UDP') ? 'block' : 'none';
+        }
+      });
     }
 
     // Execute query button
@@ -678,12 +855,18 @@ export function createVerificationPanel(container, snapshotName, networkName = '
           dstNodeIp = container.querySelector('#dstNodeIp')?.value.trim() || '';
         }
 
+        // Get protocol and port
+        const reachProtocol = container.querySelector('#protocol')?.value || '';
+        const reachDstPort = container.querySelector('#dstPort')?.value.trim() || '';
+
         // Save form values for preservation
         reachabilityFormValues = {
           srcNode,
           dstIp,
           dstNode,
-          dstNodeIp
+          dstNodeIp,
+          protocol: reachProtocol,
+          dstPort: reachDstPort
         };
 
         formData = {
@@ -691,7 +874,9 @@ export function createVerificationPanel(container, snapshotName, networkName = '
           dstIp,
           dstNode,
           dstNodeIp,
-          destinationMode
+          destinationMode,
+          protocol: reachProtocol || null,
+          dstPort: reachDstPort ? parseInt(reachDstPort, 10) : null
         };
         break;
       case 'acl':
@@ -730,6 +915,27 @@ export function createVerificationPanel(container, snapshotName, networkName = '
           networkFilter: networkFilter || null
         };
         break;
+      case 'bulk-reachability':
+        const bulkDstIp = container.querySelector('#bulkDstIp')?.value.trim() || '';
+        const bulkProtocol = container.querySelector('#bulkProtocol')?.value || '';
+        const bulkDstPort = container.querySelector('#bulkDstPort')?.value.trim() || '';
+        const maxParallel = container.querySelector('#maxParallel')?.value.trim() || '10';
+
+        // Save form values for preservation
+        bulkReachabilityFormValues = {
+          dstIp: bulkDstIp,
+          protocol: bulkProtocol,
+          dstPort: bulkDstPort,
+          maxParallel
+        };
+
+        formData = {
+          dstIp: bulkDstIp,
+          protocol: bulkProtocol || null,
+          dstPort: bulkDstPort ? parseInt(bulkDstPort, 10) : null,
+          maxParallel: parseInt(maxParallel, 10)
+        };
+        break;
     }
 
     try {
@@ -742,6 +948,9 @@ export function createVerificationPanel(container, snapshotName, networkName = '
         case 'reachability':
           result = await executeReachabilityQuery(formData);
           break;
+        case 'bulk-reachability':
+          result = await executeBulkReachabilityQuery(formData);
+          break;
         case 'acl':
           result = await executeACLQuery(formData);
           break;
@@ -750,6 +959,14 @@ export function createVerificationPanel(container, snapshotName, networkName = '
           break;
         default:
           throw new Error('Unknown query type');
+      }
+
+      // Ensure result has query_type and status for rendering
+      if (!result.query_type) {
+        result.query_type = currentQueryType;
+      }
+      if (!result.status) {
+        result.status = 'SUCCESS';
       }
 
       // Add to history
@@ -779,7 +996,7 @@ export function createVerificationPanel(container, snapshotName, networkName = '
    * @param {string} formData.destinationMode - 'ip' or 'node'
    */
   async function executeReachabilityQuery(formData) {
-    const { srcNode, destinationMode, dstNode, dstNodeIp } = formData;
+    const { srcNode, destinationMode, dstNode, dstNodeIp, protocol, dstPort } = formData;
     let { dstIp } = formData;
 
     if (!srcNode) {
@@ -802,12 +1019,41 @@ export function createVerificationPanel(container, snapshotName, networkName = '
       throw new Error('宛先IPアドレスは必須です');
     }
 
-    return await verificationService.verifyReachability(
+    // Use protocol-specific reachability API
+    return await verificationService.verifyProtocolReachability(
       snapshotName,
-      null,  // src_ip - let backend use all IPs from source node
+      srcNode,
       dstIp,
       networkName,
-      srcNode
+      protocol,
+      dstPort,
+      null  // src_port
+    );
+  }
+
+  /**
+   * Execute bulk reachability query.
+   *
+   * @param {Object} formData - Form data extracted before render
+   * @param {string} formData.dstIp - Destination IP address
+   * @param {string|null} formData.protocol - Protocol (ICMP/TCP/UDP)
+   * @param {number|null} formData.dstPort - Destination port
+   * @param {number} formData.maxParallel - Maximum parallel queries
+   */
+  async function executeBulkReachabilityQuery(formData) {
+    const { dstIp, protocol, dstPort, maxParallel } = formData;
+
+    if (!dstIp) {
+      throw new Error('宛先IPアドレスは必須です');
+    }
+
+    return await verificationService.verifyBulkReachability(
+      snapshotName,
+      dstIp,
+      networkName,
+      protocol,
+      dstPort,
+      maxParallel
     );
   }
 

@@ -28,6 +28,9 @@ export class NodeDetailPanel {
     // US3 - T064: Callback to notify when panel closes
     this.onClose = options.onClose || null;
 
+    // Feature 004: Callback for failure simulation
+    this.onFailureSimulation = options.onFailureSimulation || null;
+
     this.render();
   }
 
@@ -266,6 +269,14 @@ export class NodeDetailPanel {
         </dl>
       </div>
 
+      <div class="node-detail-section actions">
+        <h3>アクション</h3>
+        <button class="btn btn-warning btn-failure-simulation">
+          障害シミュレーション
+        </button>
+        <p class="action-description">このノードを障害状態にした場合の影響を分析します</p>
+      </div>
+
       <div class="node-detail-section">
         <h3>インターフェース</h3>
         ${this.renderInterfaces(nodeDetail.interfaces)}
@@ -279,6 +290,14 @@ export class NodeDetailPanel {
     `;
 
     content.innerHTML = contentHTML;
+
+    // Attach failure simulation button handler
+    const failureSimBtn = content.querySelector('.btn-failure-simulation');
+    if (failureSimBtn && this.onFailureSimulation) {
+      failureSimBtn.addEventListener('click', () => {
+        this.onFailureSimulation(nodeDetail.hostname);
+      });
+    }
   }
 
   /**

@@ -1,0 +1,600 @@
+openapi: 3.0.3
+info:
+  title: Advanced Network Verification API
+  version: 1.0.0
+  description: |
+    Batfish-based advanced network verification endpoints.
+    Extends existing verification API with protocol-specific reachability,
+    bulk testing, ACL analysis, failure simulation, and config validation.
+
+servers:
+  - url: http://localhost:8000/api/snapshots/{snapshot_name}
+    variables:
+      snapshot_name:
+        default: default
+        description: Snapshot name
+
+paths:
+  /verification/reachability:
+    post:
+      summary: Protocol-specific reachability test
+      description: |
+        Execute reachability test with optional protocol and port specification.
+        Extends existing reachability endpoint with ICMP/TCP/UDP support.
+      operationId: verifyReachabilityProtocol
+      tags:
+        - verification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProtocolReachabilityRequest'
+      responses:
+        '200':
+          description: Reachability result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerificationResult'
+        '400':
+          description: Invalid request
+        '500':
+          description: Batfish error
+
+  /verification/bulk-reachability:
+    post:
+      summary: Bulk reachability test from all nodes
+      description: |
+        Execute reachability test from all nodes to specified destination.
+        Runs in parallel with configurable max_parallel setting.
+      operationId: verifyBulkReachability
+      tags:
+        - verification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkReachabilityRequest'
+      responses:
+        '200':
+          description: Bulk reachability results
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulkReachabilityResult'
+        '400':
+          description: Invalid request
+        '500':
+          description: Batfish error
+
+  /verification/acl-unreachable:
+    post:
+      summary: Detect unreachable ACL rules
+      description: |
+        Analyze ACL configurations to find shadowed/unreachable rules.
+        Uses Batfish filterLineReachability question.
+      operationId: detectACLUnreachableRules
+      tags:
+        - verification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ACLUnreachableRuleRequest'
+      responses:
+        '200':
+          description: Unreachable rules detected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ACLUnreachableRuleResult'
+        '400':
+          description: Invalid request
+        '500':
+          description: Batfish error
+
+  /verification/failure-simulation:
+    post:
+      summary: Simulate node/interface failure
+      description: |
+        Simulate failure of specified nodes/interfaces and check alternate paths.
+        Detects single points of failure (SPOF).
+      operationId: simulateFailure
+      tags:
+        - verification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FailureSimulationRequest'
+      responses:
+        '200':
+          description: Failure simulation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FailureSimulationResult'
+        '400':
+          description: Invalid request
+        '500':
+          description: Batfish error
+
+  /verification/acl-diff:
+    post:
+      summary: Compare ACL behavior between snapshots
+      description: |
+        Compare ACL behavior between two snapshots to detect
+        permit/deny changes for traffic patterns.
+      operationId: compareACLBehavior
+      tags:
+        - verification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ACLDiffRequest'
+      responses:
+        '200':
+          description: ACL diff result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ACLDiffResult'
+        '400':
+          description: Invalid request
+        '500':
+          description: Batfish error
+
+  /verification/config-validation:
+    post:
+      summary: Validate configuration files
+      description: |
+        Validate configuration for syntax errors, undefined references,
+        unused structures, and logical issues.
+      operationId: validateConfig
+      tags:
+        - verification
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigValidationRequest'
+      responses:
+        '200':
+          description: Validation result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigValidationResult'
+        '400':
+          description: Invalid request
+        '500':
+          description: Batfish error
+
+  /verification/export:
+    get:
+      summary: Export verification result
+      description: Export verification result as CSV or JSON
+      operationId: exportResult
+      tags:
+        - verification
+      parameters:
+        - name: result_id
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Query result ID
+        - name: format
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [csv, json]
+          description: Export format
+      responses:
+        '200':
+          description: Exported file
+          content:
+            text/csv:
+              schema:
+                type: string
+            application/json:
+              schema:
+                type: object
+        '404':
+          description: Result not found
+
+components:
+  schemas:
+    Protocol:
+      type: string
+      enum: [ICMP, TCP, UDP]
+
+    ReachabilityStatus:
+      type: string
+      enum: [REACHABLE, UNREACHABLE, ERROR]
+
+    ACLAction:
+      type: string
+      enum: [PERMIT, DENY]
+
+    IssueSeverity:
+      type: string
+      enum: [ERROR, WARNING, INFO]
+
+    IssueCategory:
+      type: string
+      enum: [PARSE, UNDEFINED_REF, UNUSED, LOGIC]
+
+    ProtocolReachabilityRequest:
+      type: object
+      required:
+        - snapshot
+        - src_node
+        - dst_ip
+      properties:
+        snapshot:
+          type: string
+          description: Snapshot name
+        network:
+          type: string
+          default: default
+        src_node:
+          type: string
+          description: Source node hostname
+        dst_ip:
+          type: string
+          format: ipv4
+        protocol:
+          $ref: '#/components/schemas/Protocol'
+        dst_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        src_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+
+    BulkReachabilityRequest:
+      type: object
+      required:
+        - snapshot
+        - dst_ip
+      properties:
+        snapshot:
+          type: string
+        network:
+          type: string
+          default: default
+        dst_ip:
+          type: string
+          format: ipv4
+        protocol:
+          $ref: '#/components/schemas/Protocol'
+        dst_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        max_parallel:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 10
+
+    BulkReachabilityResult:
+      type: object
+      properties:
+        query_id:
+          type: string
+        executed_at:
+          type: string
+          format: date-time
+        dst_ip:
+          type: string
+        protocol:
+          type: string
+        total_nodes:
+          type: integer
+        reachable_count:
+          type: integer
+        unreachable_count:
+          type: integer
+        error_count:
+          type: integer
+        execution_time_ms:
+          type: integer
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/NodeReachabilityResult'
+
+    NodeReachabilityResult:
+      type: object
+      properties:
+        node:
+          type: string
+        status:
+          $ref: '#/components/schemas/ReachabilityStatus'
+        disposition:
+          type: string
+        failure_reason:
+          type: string
+        blocking_acl:
+          type: string
+        flow_trace:
+          $ref: '#/components/schemas/FlowTrace'
+
+    FlowTrace:
+      type: object
+      properties:
+        disposition:
+          type: string
+        hops:
+          type: array
+          items:
+            $ref: '#/components/schemas/FlowTraceHop'
+
+    FlowTraceHop:
+      type: object
+      properties:
+        node:
+          type: string
+        action:
+          type: string
+        interface_in:
+          type: string
+        interface_out:
+          type: string
+
+    ACLUnreachableRuleRequest:
+      type: object
+      required:
+        - snapshot
+      properties:
+        snapshot:
+          type: string
+        network:
+          type: string
+          default: default
+        filter_pattern:
+          type: string
+          default: "/.*/"
+        nodes:
+          type: array
+          items:
+            type: string
+
+    ACLUnreachableRuleResult:
+      type: object
+      properties:
+        query_id:
+          type: string
+        executed_at:
+          type: string
+          format: date-time
+        total_rules_analyzed:
+          type: integer
+        unreachable_count:
+          type: integer
+        execution_time_ms:
+          type: integer
+        shadowed_rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShadowedRule'
+
+    ShadowedRule:
+      type: object
+      properties:
+        node:
+          type: string
+        filter_name:
+          type: string
+        line_index:
+          type: integer
+        line_content:
+          type: string
+        blocking_line_index:
+          type: integer
+        blocking_line_content:
+          type: string
+        different_action:
+          type: boolean
+
+    FailureSimulationRequest:
+      type: object
+      required:
+        - snapshot
+        - src_node
+        - dst_ip
+      properties:
+        snapshot:
+          type: string
+        network:
+          type: string
+          default: default
+        failed_nodes:
+          type: array
+          items:
+            type: string
+        failed_interfaces:
+          type: array
+          items:
+            type: string
+        src_node:
+          type: string
+        dst_ip:
+          type: string
+          format: ipv4
+        protocol:
+          $ref: '#/components/schemas/Protocol'
+
+    FailureSimulationResult:
+      type: object
+      properties:
+        query_id:
+          type: string
+        executed_at:
+          type: string
+          format: date-time
+        failed_components:
+          type: array
+          items:
+            type: string
+        original_path_exists:
+          type: boolean
+        alternate_path_exists:
+          type: boolean
+        is_spof:
+          type: boolean
+        execution_time_ms:
+          type: integer
+        original_trace:
+          $ref: '#/components/schemas/FlowTrace'
+        alternate_trace:
+          $ref: '#/components/schemas/FlowTrace'
+
+    ACLDiffRequest:
+      type: object
+      required:
+        - snapshot_before
+        - snapshot_after
+      properties:
+        snapshot_before:
+          type: string
+        snapshot_after:
+          type: string
+        network:
+          type: string
+          default: default
+        filter_pattern:
+          type: string
+
+    ACLDiffResult:
+      type: object
+      properties:
+        query_id:
+          type: string
+        executed_at:
+          type: string
+          format: date-time
+        snapshot_before:
+          type: string
+        snapshot_after:
+          type: string
+        total_changes:
+          type: integer
+        permit_to_deny:
+          type: integer
+        deny_to_permit:
+          type: integer
+        execution_time_ms:
+          type: integer
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ACLBehaviorChange'
+
+    ACLBehaviorChange:
+      type: object
+      properties:
+        traffic_pattern:
+          type: string
+        action_before:
+          $ref: '#/components/schemas/ACLAction'
+        action_after:
+          $ref: '#/components/schemas/ACLAction'
+        filter_name:
+          type: string
+        line_before:
+          type: string
+        line_after:
+          type: string
+
+    ConfigValidationRequest:
+      type: object
+      required:
+        - snapshot
+      properties:
+        snapshot:
+          type: string
+        network:
+          type: string
+          default: default
+        validation_types:
+          type: array
+          items:
+            $ref: '#/components/schemas/IssueCategory'
+
+    ConfigValidationResult:
+      type: object
+      properties:
+        query_id:
+          type: string
+        executed_at:
+          type: string
+          format: date-time
+        total_issues:
+          type: integer
+        error_count:
+          type: integer
+        warning_count:
+          type: integer
+        info_count:
+          type: integer
+        execution_time_ms:
+          type: integer
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigIssue'
+
+    ConfigIssue:
+      type: object
+      properties:
+        severity:
+          $ref: '#/components/schemas/IssueSeverity'
+        category:
+          $ref: '#/components/schemas/IssueCategory'
+        node:
+          type: string
+        filename:
+          type: string
+        line_number:
+          type: integer
+        message:
+          type: string
+        suggestion:
+          type: string
+
+    VerificationResult:
+      type: object
+      description: Existing verification result schema (extended)
+      properties:
+        query_id:
+          type: string
+        query_type:
+          type: string
+        executed_at:
+          type: string
+          format: date-time
+        parameters:
+          type: object
+        status:
+          type: string
+        execution_time_ms:
+          type: integer
+        flow_traces:
+          type: array
+          items:
+            $ref: '#/components/schemas/FlowTrace'
+        error_message:
+          type: string

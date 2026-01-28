@@ -9,6 +9,7 @@ import { createSnapshotManager } from './components/SnapshotManager.js';
 import { createTopologyVisualization } from './components/TopologyVisualization.js';
 import { createVerificationPanel } from './components/VerificationPanel.js';
 import { NodeDetailPanel } from './components/NodeDetailPanel.js';
+import { createFailureSimulationPanel } from './components/FailureSimulationPanel.js';
 import apiClient from './services/apiClient.js';
 
 /**
@@ -63,6 +64,18 @@ export function initApp() {
 
       <!-- Node Detail Panel Container -->
       <div id="detail-panel-container"></div>
+
+      <!-- Failure Simulation Modal -->
+      <div id="failure-simulation-modal" class="modal" style="display: none;">
+        <div class="modal-backdrop"></div>
+        <div class="modal-content">
+          <div class="modal-header">
+            <h3>障害シミュレーション</h3>
+            <button class="modal-close" id="failure-simulation-close">&times;</button>
+          </div>
+          <div id="failure-simulation-container"></div>
+        </div>
+      </div>
     </div>
   `;
 
@@ -77,10 +90,51 @@ export function initApp() {
   let topologyVisualization = null;
   let verificationPanel = null;
   let nodeDetailPanel = null;
+  let failureSimulationPanel = null;
   let activeSnapshot = null;
 
+  // Failure simulation modal elements
+  const failureSimulationModal = document.getElementById('failure-simulation-modal');
+  const failureSimulationContainer = document.getElementById('failure-simulation-container');
+  const failureSimulationClose = document.getElementById('failure-simulation-close');
+
+  // Close modal handlers
+  failureSimulationClose.onclick = () => closeFailureSimulationModal();
+  failureSimulationModal.querySelector('.modal-backdrop').onclick = () => closeFailureSimulationModal();
+
+  function closeFailureSimulationModal() {
+    failureSimulationModal.style.display = 'none';
+    if (failureSimulationPanel) {
+      failureSimulationPanel.destroy();
+      failureSimulationPanel = null;
+    }
+  }
+
+  function openFailureSimulationModal(failedNode) {
+    if (!activeSnapshot) return;
+
+    failureSimulationModal.style.display = 'flex';
+
+    // Get node list from topology
+    const nodeList = topologyVisualization ? topologyVisualization.getNodes() : [];
+
+    // Create failure simulation panel
+    failureSimulationPanel = createFailureSimulationPanel(
+      failureSimulationContainer,
+      activeSnapshot.name,
+      activeSnapshot.network,
+      nodeList,
+      {
+        preselectedFailedNode: failedNode,
+        onClose: closeFailureSimulationModal
+      }
+    );
+  }
+
   // Create NodeDetailPanel (Feature 003)
-  nodeDetailPanel = new NodeDetailPanel(detailPanelContainer);
+  nodeDetailPanel = new NodeDetailPanel(detailPanelContainer, {
+    onFailureSimulation: openFailureSimulationModal
+  });
 
   // Create SnapshotManager
   snapshotManager = createSnapshotManager(
@@ -176,7 +230,10 @@ export function initApp() {
       topologyCanvas,
       snapshot.name,
       snapshot.network,
-      nodeDetailPanel
+      nodeDetailPanel,
+      {
+        onFailureSimulation: openFailureSimulationModal
+      }
     );
 
     // Setup export buttons

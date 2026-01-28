@@ -20,11 +20,15 @@ import topologyService from '../services/topologyService.js';
  * @param {Object} nodeDetailPanel - NodeDetailPanel instance (optional)
  * @returns {Object} Component API with methods
  */
-export function createTopologyVisualization(container, snapshotName, networkName = 'default', nodeDetailPanel = null) {
+export function createTopologyVisualization(container, snapshotName, networkName = 'default', nodeDetailPanel = null, options = {}) {
   let svg, g, simulation;
   let nodes = [], links = [];
   let tooltip;
+  let contextMenu;
   let dragStart = null; // Track drag start for click detection
+
+  // Callback for failure simulation context menu
+  const onFailureSimulation = options.onFailureSimulation || null;
 
   const width = container.clientWidth || 800;
   const height = container.clientHeight || 600;
@@ -77,6 +81,22 @@ export function createTopologyVisualization(container, snapshotName, networkName
       .style('box-shadow', '0 2px 4px rgba(0,0,0,0.1)')
       .style('font-size', '12px')
       .style('z-index', 1000);
+
+    // Create context menu for right-click actions
+    contextMenu = d3.select(container)
+      .append('div')
+      .attr('class', 'topology-context-menu')
+      .style('display', 'none')
+      .style('position', 'absolute')
+      .style('background', 'white')
+      .style('border', '1px solid #ccc')
+      .style('border-radius', '4px')
+      .style('box-shadow', '0 2px 8px rgba(0,0,0,0.15)')
+      .style('z-index', 1001)
+      .style('min-width', '150px');
+
+    // Hide context menu on click elsewhere
+    d3.select(document).on('click.contextmenu', hideContextMenu);
 
     // Load topology data
     await loadTopology();
@@ -184,7 +204,8 @@ export function createTopologyVisualization(container, snapshotName, networkName
       .attr('stroke-width', 2)
       .on('mouseover', handleNodeMouseOver)
       .on('mouseout', handleMouseOut)
-      .on('click', handleNodeClick);
+      .on('click', handleNodeClick)
+      .on('contextmenu', handleNodeRightClick);
 
     // Node labels
     node.append('text')
@@ -330,6 +351,76 @@ export function createTopologyVisualization(container, snapshotName, networkName
   function removeSelectedIndicator() {
     g.selectAll('.nodes g circle')
       .classed('selected', false);
+  }
+
+  /**
+   * Handle node right-click for context menu (T046: Failure Simulation).
+   */
+  function handleNodeRightClick(event, d) {
+    event.preventDefault();
+
+    // Build context menu items
+    let menuHtml = `
+      <div class="context-menu-item" data-action="details" data-node="${d.hostname}">
+        詳細を表示
+      </div>
+    `;
+
+    // Add failure simulation option if callback is available
+    if (onFailureSimulation) {
+      menuHtml += `
+        <div class="context-menu-divider"></div>
+        <div class="context-menu-item" data-action="failure-simulation" data-node="${d.hostname}">
+          障害シミュレーション
+        </div>
+      `;
+    }
+
+    contextMenu
+      .html(menuHtml)
+      .style('display', 'block')
+      .style('left', (event.pageX - container.getBoundingClientRect().left) + 'px')
+      .style('top', (event.pageY - container.getBoundingClientRect().top) + 'px');
+
+    // Attach click handlers to menu items
+    contextMenu.selectAll('.context-menu-item')
+      .on('click', handleContextMenuClick);
+  }
+
+  /**
+   * Handle context menu item click.
+   */
+  function handleContextMenuClick(event) {
+    const action = event.target.dataset.action;
+    const nodeName = event.target.dataset.node;
+
+    hideContextMenu();
+
+    switch (action) {
+      case 'details':
+        // Open node detail panel
+        if (nodeDetailPanel) {
+          removeSelectedIndicator();
+          addSelectedIndicator(nodeName);
+          nodeDetailPanel.open(nodeName, snapshotName, networkName);
+        }
+        break;
+      case 'failure-simulation':
+        // Trigger failure simulation callback
+        if (onFailureSimulation) {
+          onFailureSimulation(nodeName);
+        }
+        break;
+    }
+  }
+
+  /**
+   * Hide context menu.
+   */
+  function hideContextMenu() {
+    if (contextMenu) {
+      contextMenu.style('display', 'none');
+    }
   }
 
   /**
@@ -523,6 +614,14 @@ export function createTopologyVisualization(container, snapshotName, networkName
     nodeDetailPanel.onClose = removeSelectedIndicator;
   }
 
+  /**
+   * Get list of node names in the topology.
+   * @returns {Array<string>} Array of node hostnames
+   */
+  function getNodes() {
+    return nodes.map(n => n.hostname || n.id);
+  }
+
   // Return public API
   return {
     refresh,
@@ -530,6 +629,7 @@ export function createTopologyVisualization(container, snapshotName, networkName
     exportSVG,
     exportPNG,
     highlightPath,
-    clearHighlight
+    clearHighlight,
+    getNodes
   };
 }
